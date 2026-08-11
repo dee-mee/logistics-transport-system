@@ -60,7 +60,15 @@ function Sidebar() {
     
     // Admin has access to everything
     if (role === 'admin' || role === 'owner') return true;
-    
+
+    // Manager access - Dashboard, Shipments, Trips, Live Map, Alerts
+    if (role === 'manager') {
+      const managerMenus = [
+        '/dashboard', '/shipments', '/trips', '/live-map', '/alerts', '/profile'
+      ];
+      return managerMenus.includes(item.path);
+    }
+
     // Dispatcher access
     if (role === 'dispatcher') {
       const dispatcherMenus = [
@@ -69,7 +77,7 @@ function Sidebar() {
       ];
       return dispatcherMenus.includes(item.path);
     }
-    
+
     // Driver access
     if (role === 'driver') {
       const driverMenus = [
@@ -77,7 +85,7 @@ function Sidebar() {
       ];
       return driverMenus.includes(item.path);
     }
-    
+
     // Customer access
     if (role === 'customer') {
       const customerMenus = [

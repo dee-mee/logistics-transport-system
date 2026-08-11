@@ -19,8 +19,9 @@ class TripViewSet(viewsets.ModelViewSet):
         queryset = Trip.objects.filter(
             Q(organization__isnull=True) | Q(organization=self.request.user.current_organization)
         ).select_related("vehicle", "driver__user").prefetch_related("stops").order_by("-created_at")
-        
+
         # Drivers can only see their own trips
+        # Managers can only see in_transit trips
         try:
             from organizations.models import OrganizationUser
             org_user = OrganizationUser.objects.get(
@@ -29,9 +30,12 @@ class TripViewSet(viewsets.ModelViewSet):
             )
             if org_user.role == OrganizationUser.Role.DRIVER:
                 queryset = queryset.filter(driver=self.request.user.driver_profile)
+            elif org_user.role == OrganizationUser.Role.MANAGER:
+                # Managers only see in_transit trips
+                queryset = queryset.filter(status='in_progress')
         except (OrganizationUser.DoesNotExist, AttributeError):
             pass
-        
+
         return queryset
     
     def perform_create(self, serializer):

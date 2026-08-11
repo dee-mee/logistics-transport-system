@@ -120,27 +120,47 @@ export default function Dashboard() {
         // Filter based on user role
         // Drivers: filter out delivered from active, but keep all for Recent Activity
         // Admins/Dispatchers: filter out delivered from active shipments section
+        // Managers: only show in_transit shipments
         let activeShipments;
-        // Active shipments should only show non-delivered for everyone
-        activeShipments = shipments.filter(s => s.status !== 'delivered');
+        if (user?.role === 'manager') {
+          // Managers only see in_transit shipments
+          activeShipments = shipments.filter(s => s.status === 'in_transit');
+        } else {
+          // Active shipments should only show non-delivered for everyone else
+          activeShipments = shipments.filter(s => s.status !== 'delivered');
+        }
         
         setActiveOrders(activeShipments);
+
+        // For Recent Activity, filter based on user role
+        // Managers only see in_transit shipments in recent activity too
+        if (user?.role === 'manager') {
+          setAllShipments(shipments.filter(s => s.status === 'in_transit'));
+        } else {
+          // For others, use all shipments (including delivered)
+          setAllShipments(shipments);
+        }
         
-        // For Recent Activity, use all shipments (including delivered)
-        // This way drivers can see their completed work and admins can see full history
-        setAllShipments(shipments);
-        
-        
+
         // Calculate stats from real data (use the shipments variable directly, not state)
-        const totalShipments = shipments.length; // All shipments
-        const activeShipmentsCount = activeShipments.length; // Active shipments
+        // For managers, use only in_transit shipments for stats
+        const statsShipments = user?.role === 'manager' 
+          ? shipments.filter(s => s.status === 'in_transit')
+          : shipments;
+        
+        const totalShipments = statsShipments.length;
+        const activeShipmentsCount = activeShipments.length;
         const inTransitShipments = activeShipments.filter(s => s.status === 'in_transit').length;
         
         // Calculate revenue from delivered shipments only (more realistic)
-        const deliveredShipments = shipments.filter(s => s.status === 'delivered');
+        // For managers, use statsShipments (in_transit only)
+        const deliveredShipments = user?.role === 'manager'
+          ? statsShipments.filter(s => s.status === 'in_transit')
+          : shipments.filter(s => s.status === 'delivered');
         const totalRevenue = deliveredShipments.reduce((sum, s) => sum + (parseFloat(s.price) || 0), 0);
         
-        // Calculate total distance covered using haversine formula (only delivered shipments)
+        // Calculate total distance covered using haversine formula
+        // For managers, use in_transit shipments; for others, use delivered shipments
         let totalDistanceKm = 0;
         deliveredShipments.forEach(shipment => {
           if (shipment.pickup_lat && shipment.pickup_lng &&

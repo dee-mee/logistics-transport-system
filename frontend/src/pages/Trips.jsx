@@ -164,15 +164,20 @@ export default function Trips() {
 
   function loadTrips() {
     setLoading(true);
-    
+
     // Build query parameters
     let queryParams = [];
     if (statusFilter) {
       queryParams.push(`status=${statusFilter}`);
     }
-    
+
+    // For managers, always filter to in_progress
+    if (user?.role === 'manager' && !statusFilter) {
+      queryParams.push('status=in_progress');
+    }
+
     const q = queryParams.length > 0 ? `?${queryParams.join('&')}` : '';
-    
+
     client.get(`/dispatch/trips/${q}`)
       .then((res) => {
         console.log('Trips response:', res.data);

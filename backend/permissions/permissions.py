@@ -192,7 +192,7 @@ class HasModuleAccess(permissions.BasePermission):
                 except Vehicle.DoesNotExist:
                     return False
             return False
-        
+
         # Customer role: only their own orders/shipments
         if role == OrganizationUser.Role.CUSTOMER:
             if hasattr(obj, 'customer'):
@@ -200,12 +200,18 @@ class HasModuleAccess(permissions.BasePermission):
             if hasattr(obj, 'order'):
                 return obj.order.customer == request.user
             return False
-        
+
+        # Manager role: can view all records in their organization
+        if role == OrganizationUser.Role.MANAGER:
+            if hasattr(obj, 'organization'):
+                return obj.organization == request.user.current_organization
+            return True
+
         # Dispatcher role: can access all records in their organization
         if role == OrganizationUser.Role.DISPATCHER:
             if hasattr(obj, 'organization'):
                 return obj.organization == request.user.current_organization
             return True
-        
+
         # Default: no object-level access
         return False
