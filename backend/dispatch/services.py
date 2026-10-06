@@ -9,9 +9,9 @@ real trip activity. This module is the single place that recalculates
 those numbers from real data.
 
 Distance is derived from odometer readings drivers log via location pings
-during a trip (tracking.VehicleLocationPing.odometer_km, tagged with
-trip_id). If a trip has no odometer readings logged against it, its
-distance contribution is 0 -- we do not fabricate a distance figure.
+(tracking.VehicleLocationPing.odometer_km) for the trip's vehicle between the
+trip's actual start and end. If no odometer readings were logged in that
+window, its distance contribution is 0 -- we do not fabricate a distance figure.
 
 Driver.safety_score is intentionally left alone: there is no telemetry or
 incident data anywhere in this app to derive it from, so it stays a
@@ -24,10 +24,16 @@ from django.db.models import Max, Min, F
 
 def _trip_distance_km(trip):
     """Distance covered on a single trip, derived from odometer pings logged during it."""
+    from django.utils import timezone
     from tracking.models import VehicleLocationPing
 
+    if not trip.vehicle_id or not trip.actual_start:
+        return Decimal('0')
     odo = VehicleLocationPing.objects.filter(
-        trip_id=trip.id, odometer_km__isnull=False
+        vehicle_id=trip.vehicle_id,
+        recorded_at__gte=trip.actual_start,
+        recorded_at__lte=trip.actual_end or timezone.now(),
+        odometer_km__isnull=False,
     ).aggregate(max_odo=Max('odometer_km'), min_odo=Min('odometer_km'))
 
     max_odo, min_odo = odo['max_odo'], odo['min_odo']

@@ -1,6 +1,7 @@
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action, permission_classes
 from rest_framework.response import Response
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from django_filters.rest_framework import DjangoFilterBackend
 from django.utils import timezone
@@ -9,6 +10,7 @@ from django.core.files.uploadedfile import UploadedFile
 import logging
 
 from .models import Document, DocumentRequirement, DocumentVerificationLog
+from permissions.permissions import get_org_role, STAFF_ROLES
 from .serializers import (
     DocumentSerializer, DocumentVerificationSerializer, 
     DocumentRequirementSerializer, DocumentVerificationLogSerializer,
@@ -16,6 +18,20 @@ from .serializers import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def accessible_documents(user):
+    """Documents in the user's organization; drivers/customers/viewers only see their own."""
+    if user.is_superuser:
+        return Document.objects.all()
+    queryset = Document.objects.filter(organization=user.current_organization)
+    if get_org_role(user) in STAFF_ROLES:
+        return queryset
+    own = Q(uploaded_by=user) | Q(entity_type=Document.EntityType.USER, entity_id=str(user.id))
+    driver = getattr(user, 'driver_profile', None)
+    if driver is not None and driver.assigned_vehicle_id:
+        own |= Q(entity_type=Document.EntityType.VEHICLE, entity_id=str(driver.assigned_vehicle_id))
+    return queryset.filter(own)
 
 
 class DocumentViewSet(viewsets.ModelViewSet):
@@ -31,28 +47,43 @@ class DocumentViewSet(viewsets.ModelViewSet):
     ordering = ['-expiry_date']
     
     def get_queryset(self):
-        """Filter documents based on query parameters."""
-        queryset = super().get_queryset()
-        
-        # Filter by entity_type and entity_id if provided
+        queryset = accessible_documents(self.request.user)
+
         entity_type = self.request.query_params.get('entity_type')
         entity_id = self.request.query_params.get('entity_id')
-        
         if entity_type:
             queryset = queryset.filter(entity_type=entity_type)
-        
         if entity_id:
             queryset = queryset.filter(entity_id=entity_id)
-        
-        # Filter by organization - documents should be scoped to user's organization
-        # This requires understanding how documents relate to organizations
-        # For now, we'll implement basic user-based filtering
-        if not self.request.user.is_superuser and not self.request.user.is_staff:
-            # Non-admin users can only see their own documents
-            queryset = queryset.filter(uploaded_by=self.request.user)
-        
         return queryset
-    
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        org = user.current_organization
+        entity_type = serializer.validated_data.get('entity_type')
+        entity_id = str(serializer.validated_data.get('entity_id'))
+        is_staff = user.is_superuser or get_org_role(user) in STAFF_ROLES
+
+        if entity_type == Document.EntityType.USER:
+            from organizations.models import OrganizationUser
+            if not OrganizationUser.objects.filter(organization=org, user_id=entity_id).exists():
+                raise ValidationError({'entity_id': 'User is not a member of your organization'})
+            if not is_staff and entity_id != str(user.id):
+                raise PermissionDenied('You can only upload your own documents')
+        elif entity_type == Document.EntityType.VEHICLE:
+            from fleet.models import Vehicle
+            vehicle = Vehicle.objects.filter(pk=entity_id, organization=org).first()
+            if vehicle is None:
+                raise ValidationError({'entity_id': 'Vehicle not found in your organization'})
+            driver = getattr(user, 'driver_profile', None)
+            if not is_staff and not (driver and driver.assigned_vehicle_id == vehicle.id):
+                raise PermissionDenied('You can only upload documents for your assigned vehicle')
+        elif entity_type == Document.EntityType.ORGANIZATION:
+            if not is_staff or entity_id != str(org.id):
+                raise PermissionDenied('Only staff can upload organization documents')
+
+        serializer.save(organization=org, uploaded_by=user)
+
     @action(detail=False, methods=['get'])
     def entities(self, request):
         """Get available entities for document management."""
@@ -197,6 +228,8 @@ class DocumentViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def verify(self, request, pk=None):
         """Verify or reject a document."""
+        if not request.user.is_superuser and get_org_role(request.user) not in ('owner', 'admin', 'dispatcher'):
+            return Response({'error': 'Only admins and dispatchers can verify documents'}, status=status.HTTP_403_FORBIDDEN)
         document = self.get_object()
         serializer = DocumentVerificationSerializer(data=request.data)
         
@@ -397,10 +430,6 @@ class DocumentVerificationLogViewSet(viewsets.ReadOnlyModelViewSet):
         queryset = super().get_queryset()
         user = self.request.user
         
-        # Non-admin users can only see logs for documents they can access
-        if not user.is_superuser and not user.is_staff:
-            accessible_documents = DocumentViewSet.as_view({'get': 'list'})(self.request).data
-            accessible_doc_ids = [doc['id'] for doc in accessible_documents]
-            queryset = queryset.filter(document_id__in=accessible_doc_ids)
+        queryset = queryset.filter(document__in=accessible_documents(user))
         
         return queryset

@@ -1,13 +1,25 @@
 import { useEffect, useState } from "react";
-import { Plus, X, MapPin, User, Truck, Play, Map } from "lucide-react";
+import { Plus, X, MapPin, User, Truck, Play, Map, Link2, FileSignature } from "lucide-react";
 import client from "../api/client";
 import StatusBadge from "../components/StatusBadge";
 import ManifestTag from "../components/ManifestTag";
 import LocationPicker from "../components/LocationPicker";
 import DriverTracking from "../components/DriverTracking";
 import { useAuth } from "../context/AuthContext";
+import { apiError, canDispatch, roleOf } from "../utils/role";
 
 const STATUS_OPTIONS = ["pending", "confirmed", "assigned", "in_transit", "delivered", "cancelled", "failed"];
+
+// Mirrors MANUAL_TRANSITIONS in backend/orders/views.py. Assigning and starting have their own buttons.
+const MANUAL_TRANSITIONS = {
+  pending: ["confirmed", "cancelled"],
+  confirmed: ["pending", "cancelled"],
+  assigned: ["cancelled"],
+  in_transit: ["delivered", "failed"],
+  failed: ["pending"],
+  delivered: [],
+  cancelled: ["pending"],
+};
 
 function CreateShipmentModal({ onClose, onCreated }) {
   const [customers, setCustomers] = useState([]);
@@ -209,8 +221,11 @@ function CreateShipmentModal({ onClose, onCreated }) {
   );
 }
 
-function ShipmentDrawer({ shipment, onClose, onUpdated }) {
+function ShipmentDrawer({ shipment: initialShipment, onClose, onUpdated }) {
+  const { user } = useAuth();
+  const [shipment, setShipment] = useState(initialShipment);
   const [events, setEvents] = useState([]);
+  const [copied, setCopied] = useState(false);
   const [newStatus, setNewStatus] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -222,18 +237,27 @@ function ShipmentDrawer({ shipment, onClose, onUpdated }) {
   const [scheduledTime, setScheduledTime] = useState("");
   const [activeShipments, setActiveShipments] = useState([]);
 
-  useEffect(() => {
-    // Clear previous events when shipment changes
-    setEvents([]);
-    
+  function loadEvents() {
     client.get(`/tracking/status-events/?shipment=${shipment.id}`)
-      .then((res) => {
-        setEvents(res.data.results ?? res.data);
-      });
-    
+      .then((res) => setEvents(res.data.results ?? res.data))
+      .catch(() => setEvents([]));
+  }
+
+  async function refreshShipment() {
+    const res = await client.get(`/orders/shipments/${shipment.id}/`);
+    setShipment(res.data);
+    loadEvents();
+    onUpdated();
+  }
+
+  useEffect(() => {
+    setEvents([]);
+    loadEvents();
+    if (!canDispatch(user)) return;
+
     // Load drivers and vehicles for assignment
-    client.get("/fleet/drivers/").then((res) => setDrivers(res.data.results ?? res.data));
-    client.get("/fleet/vehicles/").then((res) => setVehicles(res.data.results ?? res.data));
+    client.get("/fleet/drivers/").then((res) => setDrivers(res.data.results ?? res.data)).catch(() => {});
+    client.get("/fleet/vehicles/").then((res) => setVehicles(res.data.results ?? res.data)).catch(() => {});
     
     // Load active shipments to check driver availability
     client.get("/orders/shipments/").then((res) => {
@@ -270,30 +294,13 @@ function ShipmentDrawer({ shipment, onClose, onUpdated }) {
     if (!newStatus) return;
     setBusy(true);
     try {
-      // Update the shipment status directly
-      await client.patch(`/orders/shipments/${shipment.id}/`, { 
-        status: newStatus
-      });
-      
-      // Also create a status event for tracking history
-      await client.post("/tracking/status-events/", { 
-        shipment: shipment.id, 
-        status: newStatus, 
-        note,
-        location_description: note
-      });
-      
-      const res = await client.get(`/tracking/status-events/?shipment=${shipment.id}`);
-      setEvents(res.data.results ?? res.data);
+      // The backend records the status event (with the note) itself
+      await client.patch(`/orders/shipments/${shipment.id}/`, { status: newStatus, note });
       setNote("");
       setNewStatus("");
-      onUpdated();
+      await refreshShipment();
     } catch (err) {
-      console.error(err);
-      const errorMessage = err.response?.data?.detail || err.response?.data?.error || 
-                          Object.values(err.response?.data || {}).flat().join(', ') ||
-                          "Failed to update shipment status";
-      alert(errorMessage);
+      alert(apiError(err, "Failed to update shipment status"));
     } finally {
       setBusy(false);
     }
@@ -310,7 +317,8 @@ function ShipmentDrawer({ shipment, onClose, onUpdated }) {
       
       // Add scheduled time if provided
       if (scheduledTime) {
-        payload.scheduled_start = scheduledTime;
+        // datetime-local has no zone; send it as the browser's local time
+        payload.scheduled_start = new Date(scheduledTime).toISOString();
       }
       
       const response = await client.post(`/orders/shipments/${shipment.id}/assign_driver/`, payload);
@@ -318,14 +326,7 @@ function ShipmentDrawer({ shipment, onClose, onUpdated }) {
       setSelectedDriver("");
       setSelectedVehicle("");
       setScheduledTime("");
-      // Call onUpdated to refresh the list
-      onUpdated();
-      // Also fetch the updated shipment data
-      const updatedShipment = await client.get(`/orders/shipments/${shipment.id}/`);
-      // Update the local shipment object with the response
-      Object.assign(shipment, updatedShipment.data);
-      // Force a re-render by updating a dummy state
-      setEvents([...events]);
+      await refreshShipment();
     } catch (err) {
       console.error(err);
       // Handle busy driver/vehicle error specifically
@@ -336,7 +337,7 @@ function ShipmentDrawer({ shipment, onClose, onUpdated }) {
         const activeShipments = err.response.data.active_shipments?.join(', ') || '';
         alert(`Vehicle is busy with active shipment(s): ${activeShipments}`);
       } else {
-        alert(err.response?.data?.error || "Failed to assign driver");
+        alert(apiError(err, "Failed to assign driver"));
       }
     } finally {
       setBusy(false);
@@ -354,13 +355,8 @@ function ShipmentDrawer({ shipment, onClose, onUpdated }) {
         return;
       }
       
-      const response = await client.post(`/orders/shipments/${shipment.id}/start_tracking/`);
-      
-      onUpdated();
-      // Fetch updated shipment data
-      const updatedShipment = await client.get(`/orders/shipments/${shipment.id}/`);
-      Object.assign(shipment, updatedShipment.data);
-      setEvents([...events]);
+      await client.post(`/orders/shipments/${shipment.id}/start_tracking/`);
+      await refreshShipment();
     } catch (err) {
       console.error('Error starting tracking:', err);
       const errorMessage = err.response?.data?.error || err.response?.data?.detail || 
@@ -400,11 +396,49 @@ function ShipmentDrawer({ shipment, onClose, onUpdated }) {
                 <div className="flex justify-between"><dt className="text-ink-700/60">Vehicle</dt><dd className="text-right">{shipment.vehicle_plate}</dd></div>
               )}
             </dl>
+            <button
+              onClick={() => {
+                navigator.clipboard?.writeText(`${window.location.origin}/track/${shipment.tracking_code}`);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+              }}
+              className="mt-3 inline-flex items-center gap-1.5 text-xs text-teal hover:underline">
+              <Link2 size={14} /> {copied ? "Tracking link copied" : "Copy customer tracking link"}
+            </button>
           </div>
 
+          {(shipment.recipient_name || shipment.failure_reason) && (
+            <div className="border-t border-line pt-4">
+              <h3 className="font-medium text-ink mb-3 flex items-center gap-2">
+                <FileSignature size={16} /> {shipment.status === "failed" ? "Failed delivery" : "Proof of delivery"}
+              </h3>
+              <dl className="text-sm space-y-2">
+                {shipment.recipient_name && (
+                  <div className="flex justify-between"><dt className="text-ink-700/60">Received by</dt><dd>{shipment.recipient_name}</dd></div>
+                )}
+                {shipment.delivered_at && (
+                  <div className="flex justify-between"><dt className="text-ink-700/60">Delivered</dt><dd>{new Date(shipment.delivered_at).toLocaleString()}</dd></div>
+                )}
+                {shipment.failure_reason && (
+                  <div className="flex justify-between"><dt className="text-ink-700/60">Reason</dt><dd className="text-right text-rust">{shipment.failure_reason}</dd></div>
+                )}
+                {shipment.delivery_notes && (
+                  <div><dt className="text-ink-700/60">Driver notes</dt><dd className="mt-1">{shipment.delivery_notes}</dd></div>
+                )}
+              </dl>
+              {shipment.pod_signature && (
+                <img src={shipment.pod_signature} alt="Recipient signature" className="mt-3 border border-line rounded-lg bg-white w-full h-28 object-contain" />
+              )}
+              {shipment.pod_photo && (
+                <a href={shipment.pod_photo} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs text-teal hover:underline">View delivery photo</a>
+              )}
+            </div>
+          )}
+
+          {canDispatch(user) && ["pending", "confirmed", "assigned", "in_transit"].includes(shipment.status) && (
           <div className="border-t border-line pt-4">
             <h3 className="font-medium text-ink mb-3">Driver Assignment</h3>
-            {!shipment.driver ? (
+            {!shipment.driver || showAssignDriver ? (
               <div className="space-y-3">
                 {!showAssignDriver ? (
                   <button
@@ -524,6 +558,12 @@ function ShipmentDrawer({ shipment, onClose, onUpdated }) {
                     {busy ? "Starting…" : "Start Tracking"}
                   </button>
                 )}
+                {shipment.status === 'assigned' && (
+                  <button onClick={() => setShowAssignDriver(true)}
+                    className="w-full border border-line rounded-lg py-2 text-sm hover:bg-gray-50">
+                    Reassign driver / vehicle
+                  </button>
+                )}
                 {shipment.status === 'in_transit' && (
                   <div className="w-full flex items-center justify-center gap-2 bg-blue-600 text-white rounded-lg py-2.5 text-sm font-medium">
                     <Map size={16} />
@@ -533,6 +573,7 @@ function ShipmentDrawer({ shipment, onClose, onUpdated }) {
               </div>
             )}
           </div>
+          )}
 
           {shipment.status === 'in_transit' && shipment.driver && (
             <DriverTracking shipment={shipment} />
@@ -550,19 +591,21 @@ function ShipmentDrawer({ shipment, onClose, onUpdated }) {
                       <StatusBadge status={ev.status} />
                       <span className="text-xs text-ink-700/50">{new Date(ev.created_at).toLocaleString()}</span>
                     </div>
-                    {ev.note && <p className="text-ink-700/70 mt-1">{ev.note}</p>}
+                    {ev.location_description && <p className="text-ink-700/70 mt-1">{ev.location_description}</p>}
+                    {ev.note && ev.note !== ev.location_description && <p className="text-ink-700/50 text-xs mt-0.5">{ev.note}</p>}
                   </div>
                 </div>
               ))}
             </div>
           </div>
 
+          {canDispatch(user) && (MANUAL_TRANSITIONS[shipment.status] || []).length > 0 && (
           <form onSubmit={addEvent} className="border-t border-line pt-4 space-y-3">
             <h3 className="font-medium text-ink text-sm">Log a status update</h3>
             <select value={newStatus} onChange={(e) => setNewStatus(e.target.value)}
               className="w-full border border-line rounded-lg px-3 py-2 text-sm">
               <option value="">Select status…</option>
-              {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
+              {(MANUAL_TRANSITIONS[shipment.status] || []).map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
             </select>
             <input placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)}
               className="w-full border border-line rounded-lg px-3 py-2 text-sm" />
@@ -571,6 +614,7 @@ function ShipmentDrawer({ shipment, onClose, onUpdated }) {
               Add update
             </button>
           </form>
+          )}
         </div>
       </div>
     </div>
@@ -621,7 +665,7 @@ export default function Shipments() {
           <p className="text-sm text-ink-700/60">Every order moving through the network.</p>
         </div>
         {/* Only show New shipment button for non-drivers */}
-        {user?.role !== 'driver' && (
+        {canDispatch(user) && (
           <button onClick={() => setShowCreate(true)}
             className="flex items-center gap-2 bg-ink text-white rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-ink-700 transition-colors">
             <Plus size={16} /> New shipment
@@ -680,7 +724,7 @@ export default function Shipments() {
         <CreateShipmentModal onClose={() => setShowCreate(false)} onCreated={() => { setShowCreate(false); load(); }} />
       )}
       {selected && (
-        <ShipmentDrawer shipment={selected} onClose={() => setSelected(null)} onUpdated={load} />
+        <ShipmentDrawer key={selected.id} shipment={selected} onClose={() => setSelected(null)} onUpdated={load} />
       )}
     </div>
   );

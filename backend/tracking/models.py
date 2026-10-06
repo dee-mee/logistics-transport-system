@@ -125,6 +125,7 @@ class GPSAlert(models.Model):
         TRAFFIC = "traffic", "Traffic Issue"
         WEATHER = "weather", "Weather Issue"
         CUSTOMER_ISSUE = "customer_issue", "Customer Issue"
+        SOS = "sos", "SOS Emergency"
         OTHER = "other", "Other"
         
     class Severity(models.TextChoices):
@@ -140,7 +141,7 @@ class GPSAlert(models.Model):
         
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name='gps_alerts', null=True, blank=True)
-    vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, related_name='gps_alerts')
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.CASCADE, related_name='gps_alerts', null=True, blank=True)
     
     alert_type = models.CharField(max_length=20, choices=AlertType.choices)
     severity = models.CharField(max_length=20, choices=Severity.choices, default=Severity.MEDIUM)
@@ -181,4 +182,4 @@ class GPSAlert(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.title} - {self.vehicle.plate_number}"
+        return f"{self.title} - {self.vehicle.plate_number if self.vehicle_id else 'no vehicle'}"

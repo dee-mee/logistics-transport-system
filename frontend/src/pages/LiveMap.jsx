@@ -193,7 +193,6 @@ const LiveMap = () => {
                       >
                         <option value="">All Status</option>
                         <option value="available">Available</option>
-                        <option value="in_use">In Use</option>
                         <option value="on_trip">On Trip (Busy)</option>
                         <option value="maintenance">Maintenance</option>
                         <option value="out_of_service">Out of Service</option>

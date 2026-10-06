@@ -2,7 +2,7 @@ from rest_framework import viewsets, generics, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
-from django.db.models import Q
+from django.db.models import OuterRef, Q, Subquery
 from django.utils import timezone
 from datetime import timedelta
 from .models import ShipmentStatusEvent, VehicleLocationPing, Geofence, GPSAlert
@@ -11,20 +11,27 @@ from .serializers import (
     GeofenceSerializer, GPSAlertSerializerV2, GPSAlertUpdateSerializer, LiveMapDataSerializer
 )
 from orders.models import Shipment
-from orders.serializers import ShipmentSerializer
-from permissions.permissions import HasModuleAccess
-from permissions.models import PermissionGroup
+from orders.serializers import PublicShipmentSerializer
+from permissions.permissions import HasModuleAccess, get_org_role
+from permissions.models import PermissionGroup, RolePermission
 
 
 class ShipmentStatusEventViewSet(viewsets.ModelViewSet):
     """ViewSet for managing shipment status events."""
     module = PermissionGroup.Module.TRACKING
     permission_classes = [HasModuleAccess]
+    action_access = {'report_driver_location': RolePermission.AccessLevel.VIEW}
     
     def get_queryset(self):
-        return ShipmentStatusEvent.objects.filter(
+        queryset = ShipmentStatusEvent.objects.filter(
             shipment__organization=self.request.user.current_organization
         ).select_related("shipment")
+        role = get_org_role(self.request.user)
+        if role == 'driver':
+            queryset = queryset.filter(shipment__driver__user=self.request.user)
+        elif role == 'customer':
+            queryset = queryset.filter(shipment__customer__user=self.request.user)
+        return queryset
     
     serializer_class = ShipmentStatusEventSerializer
     filter_backends = [DjangoFilterBackend]
@@ -106,6 +113,7 @@ class VehicleLocationPingViewSet(viewsets.ModelViewSet):
     """ViewSet for managing manual vehicle location updates from drivers."""
     module = PermissionGroup.Module.TRACKING
     permission_classes = [HasModuleAccess]
+    action_access = {'report_location': RolePermission.AccessLevel.VIEW}
     
     def get_queryset(self):
         return VehicleLocationPing.objects.filter(
@@ -133,75 +141,76 @@ class VehicleLocationPingViewSet(viewsets.ModelViewSet):
     
     @action(detail=False, methods=['post'])
     def report_location(self, request):
-        """Allow drivers to report their current location at any time."""
-        from fleet.models import Driver, Vehicle
-        
-        # Get the driver profile
+        """Driver reports current position (phone GPS or manual), optionally with
+        speed, heading and odometer so trip distance can be computed."""
         driver_profile = getattr(request.user, 'driver_profile', None)
         if not driver_profile:
-            return Response(
-                {'error': 'No driver profile found for this user'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        
-        lat = request.data.get('lat')
-        lng = request.data.get('lng')
-        address = request.data.get('address', 'Location reported by driver')
-        
-        if not lat or not lng:
-            return Response(
-                {'error': 'Latitude and longitude are required'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        
-        # Round to 6 decimal places
-        lat = round(float(lat), 6)
-        lng = round(float(lng), 6)
-        
+            return Response({'error': 'No driver profile found for this user'}, status=status.HTTP_400_BAD_REQUEST)
+
         try:
-            # Get the driver's assigned vehicle (if any)
-            vehicle = getattr(driver_profile, 'assigned_vehicle', None)
-            
-            if not vehicle:
-                return Response(
-                    {'error': 'No vehicle assigned to driver. Please assign a vehicle before reporting location.'},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-            
-            # Check if driver has an active shipment to associate with this location
-            from orders.models import Shipment
-            active_shipment = Shipment.objects.filter(
-                driver=driver_profile,
-                status__in=[Shipment.Status.ASSIGNED, Shipment.Status.IN_TRANSIT]
-            ).first()
-            
-            # Create a location ping
-            location_ping = VehicleLocationPing.objects.create(
-                organization=request.user.current_organization,
-                vehicle=vehicle,
-                driver=driver_profile,
-                lat=lat,
-                lng=lng,
-                address=address,
-                trip_id=active_shipment.id if active_shipment else None,
-                status_update='on_trip' if active_shipment else 'available'
-            )
-            
-            return Response({
-                'message': 'Location recorded successfully',
-                'location_id': location_ping.id,
-                'lat': lat,
-                'lng': lng,
-                'address': address
-            })
-        except Exception as e:
-            import traceback
-            traceback.print_exc()
+            lat = round(float(request.data.get('lat')), 6)
+            lng = round(float(request.data.get('lng')), 6)
+        except (TypeError, ValueError):
+            return Response({'error': 'Latitude and longitude are required'}, status=status.HTTP_400_BAD_REQUEST)
+        if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+            return Response({'error': 'Coordinates are out of range'}, status=status.HTTP_400_BAD_REQUEST)
+
+        optional = {}
+        for field in ('speed_kmh', 'heading_deg', 'odometer_km'):
+            value = request.data.get(field)
+            if value in (None, ''):
+                continue
+            try:
+                optional[field] = round(float(value), 2)
+            except (TypeError, ValueError):
+                return Response({'error': f'{field} must be a number'}, status=status.HTTP_400_BAD_REQUEST)
+            if optional[field] < 0:
+                return Response({'error': f'{field} cannot be negative'}, status=status.HTTP_400_BAD_REQUEST)
+
+        address = request.data.get('address') or 'Location reported by driver'
+        vehicle = driver_profile.assigned_vehicle
+        active_shipment = Shipment.objects.filter(
+            driver=driver_profile,
+            status__in=[Shipment.Status.ASSIGNED, Shipment.Status.IN_TRANSIT]
+        ).order_by('-status').first()
+        if vehicle is None and active_shipment is not None:
+            vehicle = active_shipment.vehicle
+        if vehicle is None:
             return Response(
-                {'error': f'Error recording location: {str(e)}'},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                {'error': 'No vehicle assigned to driver. Please assign a vehicle before reporting location.'},
+                status=status.HTTP_400_BAD_REQUEST
             )
-    
+
+        location_ping = VehicleLocationPing.objects.create(
+            organization=request.user.current_organization,
+            vehicle=vehicle,
+            driver=driver_profile,
+            lat=lat,
+            lng=lng,
+            address=address[:255],
+            # trip_id holds the active shipment's id; the shipment history endpoints key off it
+            trip_id=active_shipment.id if active_shipment else None,
+            status_update='on_trip' if active_shipment else 'available',
+            **optional,
+        )
+        if 'odometer_km' in optional and optional['odometer_km'] > vehicle.current_odometer:
+            vehicle.current_odometer = int(optional['odometer_km'])
+            vehicle.save(update_fields=['current_odometer', 'updated_at'])
+
+        return Response({
+            'message': 'Location recorded successfully',
+            'location_id': location_ping.id,
+            'lat': lat,
+            'lng': lng,
+            'address': address
+        })
+
+    def _latest_per_vehicle(self):
+        latest_id = VehicleLocationPing.objects.filter(
+            vehicle=OuterRef('vehicle')
+        ).order_by('-recorded_at').values('id')[:1]
+        return self.get_queryset().filter(id=Subquery(latest_id), lat__isnull=False, lng__isnull=False)
+
     @action(detail=True, methods=['post'])
     def verify(self, request, pk=None):
         """Verify a location update (dispatcher action)."""
@@ -215,15 +224,7 @@ class VehicleLocationPingViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'])
     def latest(self, request):
         """Get latest location for all vehicles."""
-        latest_locations = {}
-        
-        # Get latest ping for each vehicle
-        queryset = self.get_queryset()
-        for location in queryset:
-            if location.vehicle_id not in latest_locations:
-                latest_locations[location.vehicle_id] = location
-        
-        serializer = VehicleLocationPingSerializer(latest_locations.values(), many=True)
+        serializer = VehicleLocationPingSerializer(self._latest_per_vehicle(), many=True)
         return Response(serializer.data)
     
     @action(detail=False, methods=['get'])
@@ -281,13 +282,10 @@ class VehicleLocationPingViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'])
     def live_map(self, request):
         """Get data for live map display."""
-        queryset = self.get_queryset()
-        
-        # Get the most recent ping for each vehicle
-        vehicle_locations = {}
-        for location in queryset:
-            if location.vehicle_id not in vehicle_locations:
-                vehicle_locations[location.vehicle_id] = location
+        vehicle_locations = {
+            ping.vehicle_id: ping
+            for ping in self._latest_per_vehicle().select_related('vehicle', 'driver__user')
+        }
         
         # Check which vehicles are currently on active trips (same org only)
         from orders.models import Shipment
@@ -353,6 +351,7 @@ class GPSAlertViewSet(viewsets.ModelViewSet):
     """ViewSet for managing manual GPS alerts from drivers/dispatchers."""
     module = PermissionGroup.Module.TRACKING
     permission_classes = [HasModuleAccess]
+    action_access = {'sos': RolePermission.AccessLevel.VIEW}
     
     def get_queryset(self):
         return GPSAlert.objects.filter(
@@ -405,6 +404,41 @@ class GPSAlertViewSet(viewsets.ModelViewSet):
         
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
     
+    @action(detail=False, methods=['post'])
+    def sos(self, request):
+        """Driver panic button: raises an urgent SOS alert that notifies all ops staff."""
+        driver = getattr(request.user, 'driver_profile', None)
+        if driver is None:
+            return Response({'error': 'Only drivers can raise an SOS'}, status=status.HTTP_403_FORBIDDEN)
+
+        shipment = Shipment.objects.filter(
+            driver=driver, status__in=[Shipment.Status.ASSIGNED, Shipment.Status.IN_TRANSIT]
+        ).order_by('-status').first()
+        vehicle = driver.assigned_vehicle or (shipment.vehicle if shipment else None)
+
+        lat = request.data.get('lat') or None
+        lng = request.data.get('lng') or None
+        if lat is None and vehicle is not None:
+            last = VehicleLocationPing.objects.filter(vehicle=vehicle).order_by('-recorded_at').first()
+            if last:
+                lat, lng = last.lat, last.lng
+
+        name = request.user.get_full_name() or request.user.username
+        alert = GPSAlert.objects.create(
+            organization=request.user.current_organization,
+            vehicle=vehicle,
+            driver=driver,
+            shipment=shipment,
+            alert_type=GPSAlert.AlertType.SOS,
+            severity=GPSAlert.Severity.URGENT,
+            title=f"SOS from {name}",
+            description=request.data.get('message') or f"{name} pressed the SOS button and needs help.",
+            lat=lat,
+            lng=lng,
+            address=(request.data.get('address') or '')[:255],
+        )
+        return Response(GPSAlertSerializerV2(alert).data, status=status.HTTP_201_CREATED)
+
     @action(detail=False, methods=['get'])
     def active(self, request):
         """Get active alerts."""
@@ -417,6 +451,11 @@ class PublicShipmentTrackingView(generics.RetrieveAPIView):
     """Public endpoint: GET /api/tracking/track/<tracking_code>/ — no auth required."""
 
     queryset = Shipment.objects.prefetch_related("status_events")
-    serializer_class = ShipmentSerializer
+    serializer_class = PublicShipmentSerializer
     lookup_field = "tracking_code"
     permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    def get_object(self):
+        code = self.kwargs["tracking_code"].strip().upper()
+        return generics.get_object_or_404(self.get_queryset(), tracking_code=code)

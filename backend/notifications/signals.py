@@ -46,39 +46,42 @@ def dispatch_assignment_created(sender, instance, created, **kwargs):
 
 @receiver(post_save, sender='tracking.GPSAlert')
 def gps_alert_created(sender, instance, created, **kwargs):
-    """Send notification when GPS alert is created."""
-    if created:
-        # Notify driver if vehicle has assigned driver
-        if instance.vehicle and instance.vehicle.assigned_driver:
+    """Notify the organization's operations staff when a driver/dispatcher raises an alert."""
+    if not created or not instance.organization_id:
+        return
+
+    from organizations.models import OrganizationUser
+
+    is_emergency = instance.alert_type == 'sos' or instance.severity in ('high', 'urgent')
+    roles = [OrganizationUser.Role.OWNER, OrganizationUser.Role.ADMIN, OrganizationUser.Role.DISPATCHER]
+    if is_emergency:
+        roles.append(OrganizationUser.Role.MANAGER)
+
+    plate = f" ({instance.vehicle.plate_number})" if instance.vehicle_id else ""
+    if instance.alert_type == 'sos':
+        title = f"SOS EMERGENCY{plate}"
+    else:
+        title = f"{instance.get_severity_display()} alert: {instance.get_alert_type_display()}{plate}"
+
+    org_users = OrganizationUser.objects.filter(
+        organization_id=instance.organization_id, role__in=roles, is_active=True
+    ).select_related('user')
+    reporter_id = instance.driver.user_id if instance.driver_id else None
+    for org_user in org_users:
+        if org_user.user_id == reporter_id:
+            continue
+        try:
             NotificationService.send_notification(
-                user=instance.vehicle.assigned_driver.user,
+                user=org_user.user,
                 notification_type=Notification.NotificationType.GPS_ALERT,
-                title=f"GPS Alert: {instance.alert_type}",
-                message=instance.description or "GPS alert triggered for your vehicle",
+                title=title,
+                message=instance.description or instance.title or "Alert raised",
                 related_object_type='GPSAlert',
                 related_object_id=instance.id
             )
-        
-        # Notify dispatchers/admins about high severity alerts
-        if instance.severity == 'high':
-            # Get organization's dispatchers and admins
-            from organizations.models import OrganizationUser
-            from accounts.models import User
-            
-            org_users = OrganizationUser.objects.filter(
-                organization=instance.organization,
-                role__in=[OrganizationUser.Role.ADMIN, OrganizationUser.Role.DISPATCHER]
-            )
-            
-            for org_user in org_users:
-                NotificationService.send_notification(
-                    user=org_user.user,
-                    notification_type=Notification.NotificationType.GPS_ALERT,
-                    title=f"High Severity GPS Alert: {instance.alert_type}",
-                    message=instance.description or "High severity GPS alert triggered",
-                    related_object_type='GPSAlert',
-                    related_object_id=instance.id
-                )
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).error(f"Failed to send GPS alert notification: {e}")
 
 
 @receiver(pre_save, sender='fleet.MaintenanceRecord')

@@ -6,6 +6,7 @@ import 'leaflet/dist/leaflet.css';
 import client from '../api/client';
 import { getShipmentColor } from '../utils/shipmentColors';
 import { useAuth } from '../context/AuthContext';
+import { roleOf } from '../utils/role';
 
 // Fix for default marker icons in Leaflet
 if (typeof window !== 'undefined') {
@@ -42,7 +43,7 @@ function DriverTracking({ shipment }) {
   const [lastReportedAt, setLastReportedAt] = useState(null);
 
   const shipmentColor = getShipmentColor(shipment?.id);
-  const isDriver = user?.role === 'driver';
+  const isDriver = roleOf(user) === 'driver';
 
   const reportCurrentLocation = async () => {
     if (!navigator.geolocation) {

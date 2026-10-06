@@ -4,21 +4,23 @@ from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 from django.utils import timezone
 from datetime import timedelta
-import math
 from .models import Route, RouteStop, RouteOptimization, RouteTemplate
+from . import planning
 from .serializers import (
     RouteSerializer, RouteListSerializer, RouteStopSerializer, RouteStopCreateSerializer,
     RouteOptimizationSerializer, RouteOptimizationCreateSerializer, RouteTemplateSerializer,
     RouteFromTemplateSerializer
 )
 from permissions.permissions import HasModuleAccess
-from permissions.models import PermissionGroup
+from permissions.models import PermissionGroup, RolePermission
 
 
 class RouteViewSet(viewsets.ModelViewSet):
     """ViewSet for managing routes."""
     module = PermissionGroup.Module.ROUTES
     permission_classes = [HasModuleAccess]
+    # Drivers run their own routes (object permissions limit them to routes they drive)
+    action_access = {'start': RolePermission.AccessLevel.VIEW, 'complete': RolePermission.AccessLevel.VIEW}
     
     def get_queryset(self):
         return Route.objects.filter(
@@ -72,7 +74,8 @@ class RouteViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_404_NOT_FOUND
                 )
         
-        route.status = Route.Status.ASSIGNED
+        if route.status == Route.Status.PLANNED:
+            route.status = Route.Status.ASSIGNED
         route.save()
         return Response(RouteSerializer(route).data)
     
@@ -114,134 +117,130 @@ class RouteViewSet(viewsets.ModelViewSet):
     
     @action(detail=True, methods=['post'])
     def add_stop(self, request, pk=None):
-        """Add a stop to the route."""
+        """Append a stop to the route."""
         route = self.get_object()
         serializer = RouteStopCreateSerializer(data=request.data)
-        
-        if serializer.is_valid():
-            # Auto-increment sequence number
-            last_stop = route.stops.order_by('-sequence_number').first()
-            sequence_number = (last_stop.sequence_number + 1) if last_stop else 1
-            
-            route_stop = serializer.save(route=route, sequence_number=sequence_number)
-            return Response(RouteStopSerializer(route_stop).data)
-        
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-    
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        shipment = serializer.validated_data.get('shipment')
+        if shipment is not None and shipment.organization_id != route.organization_id:
+            return Response({'error': 'Shipment does not belong to your organization'}, status=status.HTTP_400_BAD_REQUEST)
+
+        last_stop = route.stops.order_by('-sequence_number').first()
+        sequence_number = (last_stop.sequence_number + 1) if last_stop else 1
+        route_stop = serializer.save(route=route, sequence_number=sequence_number)
+        planning.recalculate(route)
+        route_stop.refresh_from_db()
+        return Response(RouteStopSerializer(route_stop).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['post'])
+    def add_shipment(self, request, pk=None):
+        """Add a shipment's pickup and delivery as two stops at the end of the route."""
+        from orders.models import Shipment
+
+        route = self.get_object()
+        shipment = Shipment.objects.filter(
+            id=request.data.get('shipment_id'), organization=route.organization
+        ).select_related('customer').first()
+        if shipment is None:
+            return Response({'error': 'Shipment not found'}, status=status.HTTP_404_NOT_FOUND)
+        if route.stops.filter(shipment=shipment).exists():
+            return Response({'error': f'{shipment.tracking_code} is already on this route'}, status=status.HTTP_400_BAD_REQUEST)
+        missing = [label for label, lat in (('pickup', shipment.pickup_lat), ('dropoff', shipment.dropoff_lat)) if lat is None]
+        if missing:
+            return Response(
+                {'error': f"{shipment.tracking_code} has no coordinates for its {' and '.join(missing)} address"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        last_stop = route.stops.order_by('-sequence_number').first()
+        seq = (last_stop.sequence_number + 1) if last_stop else 1
+        contact = shipment.customer.contact_name if shipment.customer_id else ''
+        RouteStop.objects.create(
+            route=route, shipment=shipment, sequence_number=seq, stop_type=RouteStop.StopType.PICKUP,
+            name=f"Pickup {shipment.tracking_code}", address=shipment.pickup_address,
+            lat=shipment.pickup_lat, lng=shipment.pickup_lng,
+            contact_person=contact, contact_phone=shipment.pickup_contact_phone,
+        )
+        RouteStop.objects.create(
+            route=route, shipment=shipment, sequence_number=seq + 1, stop_type=RouteStop.StopType.DELIVERY,
+            name=f"Deliver {shipment.tracking_code}", address=shipment.dropoff_address,
+            lat=shipment.dropoff_lat, lng=shipment.dropoff_lng,
+            contact_person=contact, contact_phone=shipment.dropoff_contact_phone,
+            requires_signature=True,
+        )
+        planning.recalculate(route)
+        return Response(RouteSerializer(Route.objects.get(pk=route.pk)).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['post'])
+    def remove_stop(self, request, pk=None):
+        route = self.get_object()
+        deleted, _ = route.stops.filter(id=request.data.get('stop_id')).delete()
+        if not deleted:
+            return Response({'error': 'Stop not found on this route'}, status=status.HTTP_404_NOT_FOUND)
+        planning.apply_order(route, [s.id for s in route.stops.order_by('sequence_number')])
+        return Response(RouteSerializer(Route.objects.get(pk=route.pk)).data)
+
+    @action(detail=True, methods=['post'])
+    def reorder(self, request, pk=None):
+        """Set the stop order explicitly: {"stop_ids": [...]}"""
+        route = self.get_object()
+        stop_ids = request.data.get('stop_ids') or []
+        if not isinstance(stop_ids, list) or not stop_ids:
+            return Response({'error': 'stop_ids must be a non-empty list'}, status=status.HTTP_400_BAD_REQUEST)
+        planning.apply_order(route, stop_ids)
+        return Response(RouteSerializer(Route.objects.get(pk=route.pk)).data)
+
     @action(detail=True, methods=['post'])
     def optimize(self, request, pk=None):
-        """Trigger route optimization."""
+        """Find a shorter stop order (nearest neighbour + 2-opt, first stop fixed).
+        Pass {"apply": true} to renumber the stops in the optimized order."""
         route = self.get_object()
-        
-        # Create optimization request
-        optimization_data = request.data.copy()
-        optimization_data['route'] = route.id
-        
-        serializer = RouteOptimizationCreateSerializer(data=optimization_data)
-        if serializer.is_valid():
-            optimization = serializer.save(
-                organization=self.request.user.current_organization,
-                status=RouteOptimization.Status.RUNNING,
-                started_at=timezone.now()
-            )
-            
-            # Trigger optimization (simplified version)
-            self._run_optimization(optimization)
-            
-            return Response(RouteOptimizationSerializer(optimization).data)
-        
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-    
-    def _run_optimization(self, optimization):
-        """Simplified route optimization using nearest neighbor algorithm."""
-        try:
-            route = optimization.route
-            stops = list(route.stops.all())
-            
-            if len(stops) < 2:
-                optimization.status = RouteOptimization.Status.FAILED
-                optimization.error_message = "Need at least 2 stops for optimization"
-                optimization.completed_at = timezone.now()
-                optimization.save()
-                return
-            
-            # Simple nearest neighbor optimization
-            original_order = [stop.id for stop in stops]
-            optimized_order = self._nearest_neighbor_optimization(stops)
-            
-            # Calculate distances (simplified)
-            original_distance = self._calculate_total_distance(stops)
-            optimized_distance = self._calculate_total_distance(
-                [stop for stop in stops if stop.id in optimized_order]
-            )
-            
-            # Update optimization results
-            optimization.original_distance_km = original_distance
-            optimization.optimized_distance_km = optimized_distance
-            optimization.distance_savings_km = original_distance - optimized_distance
-            optimization.distance_savings_percent = (
-                (optimization.distance_savings_km / original_distance * 100) 
-                if original_distance > 0 else 0
-            )
-            optimization.optimized_stop_order = optimized_order
-            optimization.status = RouteOptimization.Status.COMPLETED
-            optimization.completed_at = timezone.now()
-            optimization.save()
-            
-        except Exception as e:
+        stops = list(route.stops.order_by('sequence_number'))
+        optimization = RouteOptimization.objects.create(
+            organization=route.organization,
+            route=route,
+            method=RouteOptimization.OptimizationMethod.NEAREST_NEIGHBOR,
+            status=RouteOptimization.Status.RUNNING,
+            started_at=timezone.now(),
+        )
+        if len(stops) < 3:
             optimization.status = RouteOptimization.Status.FAILED
-            optimization.error_message = str(e)
+            optimization.error_message = "Need at least 3 stops to optimize (the first stop is the fixed start)"
             optimization.completed_at = timezone.now()
             optimization.save()
-    
-    def _nearest_neighbor_optimization(self, stops):
-        """Simple nearest neighbor algorithm for route optimization."""
-        if not stops:
-            return []
-        
-        unvisited = stops.copy()
-        route = [unvisited.pop(0)]
-        
-        while unvisited:
-            last_stop = route[-1]
-            nearest = min(unvisited, key=lambda stop: self._calculate_distance(last_stop, stop))
-            route.append(nearest)
-            unvisited.remove(nearest)
-        
-        return [stop.id for stop in route]
-    
-    def _calculate_distance(self, stop1, stop2):
-        """Calculate distance between two stops using Haversine formula."""
-        if not stop1 or not stop2:
-            return 0
-        
-        lat1, lon1 = float(stop1.lat), float(stop1.lng)
-        lat2, lon2 = float(stop2.lat), float(stop2.lng)
-        
-        # Haversine formula
-        R = 6371  # Earth's radius in km
-        dlat = math.radians(lat2 - lat1)
-        dlon = math.radians(lon2 - lon1)
-        a = (math.sin(dlat/2)**2 + 
-             math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * 
-             math.sin(dlon/2)**2)
-        c = 2 * math.atan2(math.sqrt(a), math.sqrt(1-a))
-        distance = R * c
-        
-        return distance
-    
-    def _calculate_total_distance(self, stops):
-        """Calculate total distance for a list of stops."""
-        total_distance = 0
-        for i in range(len(stops) - 1):
-            total_distance += self._calculate_distance(stops[i], stops[i+1])
-        return total_distance
+            return Response(RouteOptimizationSerializer(optimization).data, status=status.HTTP_400_BAD_REQUEST)
+
+        ordered, original_km, optimized_km = planning.optimize_order(stops)
+        savings = original_km - optimized_km
+        optimization.original_distance_km = round(original_km, 2)
+        optimization.optimized_distance_km = round(optimized_km, 2)
+        optimization.distance_savings_km = round(savings, 2)
+        optimization.distance_savings_percent = round(savings / original_km * 100, 2) if original_km else 0
+        optimization.original_duration_minutes = round(original_km / planning.AVERAGE_SPEED_KMH * 60)
+        optimization.optimized_duration_minutes = round(optimized_km / planning.AVERAGE_SPEED_KMH * 60)
+        optimization.duration_savings_minutes = max(
+            optimization.original_duration_minutes - optimization.optimized_duration_minutes, 0
+        )
+        optimization.optimized_stop_order = [str(stop.id) for stop in ordered]
+        optimization.status = RouteOptimization.Status.COMPLETED
+        optimization.completed_at = timezone.now()
+        optimization.save()
+
+        if str(request.data.get('apply', '')).lower() in ('1', 'true', 'yes'):
+            planning.apply_order(route, optimization.optimized_stop_order)
+            route.optimization_level = Route.OptimizationLevel.BASIC
+            route.save(update_fields=['optimization_level', 'updated_at'])
+
+        return Response(RouteOptimizationSerializer(optimization).data)
 
 
 class RouteStopViewSet(viewsets.ModelViewSet):
     """ViewSet for managing route stops."""
     module = PermissionGroup.Module.ROUTES
     permission_classes = [HasModuleAccess]
+    action_access = {'update_status': RolePermission.AccessLevel.VIEW}
     serializer_class = RouteStopSerializer
     
     def get_queryset(self):

@@ -19,6 +19,8 @@ class RouteStopSerializer(serializers.ModelSerializer):
 
 class RouteStopCreateSerializer(serializers.ModelSerializer):
     """Serializer for creating route stops."""
+    sequence_number = serializers.IntegerField(required=False, min_value=1)
+
     class Meta:
         model = RouteStop
         fields = ['sequence_number', 'name', 'stop_type', 'address', 'lat', 'lng',
@@ -40,7 +42,8 @@ class RouteSerializer(serializers.ModelSerializer):
                   'total_distance_km', 'estimated_duration_minutes', 'actual_distance_km', 'actual_duration_minutes',
                   'estimated_fuel_cost', 'estimated_labor_cost', 'total_estimated_cost',
                   'notes', 'stops', 'created_at', 'updated_at']
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'organization', 'status', 'actual_start_time', 'actual_end_time',
+                            'total_distance_km', 'estimated_duration_minutes', 'created_at', 'updated_at']
 
 
 class RouteListSerializer(serializers.ModelSerializer):
@@ -51,11 +54,12 @@ class RouteListSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Route
-        fields = ['id', 'name', 'route_type', 'status', 'vehicle_plate', 'driver_name',
-                  'planned_start_time', 'total_distance_km', 'stop_count']
+        fields = ['id', 'name', 'route_type', 'status', 'vehicle', 'vehicle_plate', 'driver', 'driver_name',
+                  'planned_start_time', 'total_distance_km', 'estimated_duration_minutes', 'stop_count',
+                  'optimization_level']
     
     def get_stop_count(self, obj):
-        return obj.stops.count()
+        return len(obj.stops.all())
 
 
 class RouteOptimizationSerializer(serializers.ModelSerializer):

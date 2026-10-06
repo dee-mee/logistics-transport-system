@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
 export default function Login() {
@@ -86,6 +86,9 @@ export default function Login() {
             {busy ? "Signing in…" : "Sign in"}
           </button>
         </form>
+        <p className="text-center text-sm text-white/60 mt-4">
+          Expecting a delivery? <Link to="/track" className="text-white underline">Track a shipment</Link>
+        </p>
       </div>
     </div>
   );

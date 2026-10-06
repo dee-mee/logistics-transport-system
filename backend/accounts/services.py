@@ -122,7 +122,10 @@ class AuditLogService:
         return AuditLogService.log_action(
             user=user,
             action_type=AuditLog.ActionType.USER_CREATE,
-            description=f"User {user.username} created new user {target_user.username}",
+            description=(
+                f"User {user.username} created new user {target_user.username}" if user
+                else f"User {target_user.username} signed up"
+            ),
             related_object_type='User',
             related_object_id=target_user.id,
             ip_address=AuditLogService._get_client_ip(request),

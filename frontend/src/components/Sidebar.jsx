@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { roleOf } from '../utils/role';
 import { 
   LayoutDashboard, 
   Package, 
@@ -18,7 +19,8 @@ import {
   ChevronDown,
   ChevronRight,
   User,
-  LogOut
+  LogOut,
+  Waypoints
 } from 'lucide-react';
 
 function Sidebar() {
@@ -46,55 +48,20 @@ function Sidebar() {
 
   const isActive = (path) => location.pathname === path;
 
-  // Role-based menu access
+  // Role-based menu access (mirrors the default role permissions on the backend)
+  const ROLE_MENUS = {
+    manager: ['/dashboard', '/shipments', '/trips', '/routes', '/live-map', '/alerts', '/fleet', '/reports', '/documents', '/notifications', '/profile'],
+    dispatcher: ['/dashboard', '/shipments', '/trips', '/routes', '/live-map', '/alerts', '/fleet', '/fuel', '/maintenance', '/reports', '/documents', '/notifications', '/profile'],
+    driver: ['/dashboard', '/trips', '/routes', '/live-map', '/alerts', '/fuel', '/documents', '/notifications', '/profile'],
+    customer: ['/dashboard', '/shipments', '/alerts', '/notifications', '/profile'],
+    viewer: ['/dashboard', '/shipments', '/trips', '/routes', '/live-map', '/fleet', '/reports', '/notifications', '/profile'],
+  };
+
   const hasMenuAccess = (item) => {
-    if (!user) return false;
-    
-    // Django superuser and staff have access to everything
-    if (user.is_superuser || user.is_staff) return true;
-    
-    // Check custom role field
-    if (!user?.role) return false;
-    
-    const role = user.role.toLowerCase();
-    
-    // Admin has access to everything
+    const role = roleOf(user);
+    if (!role) return false;
     if (role === 'admin' || role === 'owner') return true;
-
-    // Manager access - Dashboard, Shipments, Trips, Live Map, Alerts
-    if (role === 'manager') {
-      const managerMenus = [
-        '/dashboard', '/shipments', '/trips', '/live-map', '/alerts', '/profile'
-      ];
-      return managerMenus.includes(item.path);
-    }
-
-    // Dispatcher access
-    if (role === 'dispatcher') {
-      const dispatcherMenus = [
-        '/dashboard', '/shipments', '/trips', '/live-map', '/alerts',
-        '/fleet', '/fuel', '/maintenance', '/reports'
-      ];
-      return dispatcherMenus.includes(item.path);
-    }
-
-    // Driver access
-    if (role === 'driver') {
-      const driverMenus = [
-        '/dashboard', '/trips', '/live-map', '/alerts', '/fuel', '/profile'
-      ];
-      return driverMenus.includes(item.path);
-    }
-
-    // Customer access
-    if (role === 'customer') {
-      const customerMenus = [
-        '/dashboard', '/shipments', '/live-map', '/alerts', '/profile'
-      ];
-      return customerMenus.includes(item.path);
-    }
-    
-    return false;
+    return (ROLE_MENUS[role] || []).includes(item.path);
   };
 
   const menuSections = [
@@ -111,6 +78,7 @@ function Sidebar() {
       items: [
         { path: '/shipments', icon: Package, label: 'Shipments' },
         { path: '/trips', icon: Route, label: 'Trips' },
+        { path: '/routes', icon: Waypoints, label: 'Route Planner' },
         { path: '/live-map', icon: Map, label: 'Live Map' },
         { path: '/alerts', icon: AlertTriangle, label: 'Alerts' },
       ]
@@ -224,7 +192,7 @@ function Sidebar() {
                   : user?.username || 'User'}
               </div>
               <div className="text-white/60 text-xs capitalize">
-                {user?.is_superuser ? 'Superuser' : user?.is_staff ? 'Staff' : user?.role || 'Administrator'}
+                {user?.is_superuser ? 'Superuser' : user?.is_staff ? 'Staff' : roleOf(user) || 'Member'}
               </div>
             </div>
           </div>

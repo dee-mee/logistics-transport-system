@@ -12,8 +12,10 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 
 from pathlib import Path
 import os
+import sys
 from datetime import timedelta
 import environ
+from celery.schedules import crontab
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -58,7 +60,6 @@ INSTALLED_APPS = [
     'organizations',
     'permissions',
     'fleet',
-    'django.contrib.gis',
     'orders',
     'dispatch',
     'tracking',
@@ -96,7 +97,7 @@ REST_FRAMEWORK = {
         'rest_framework.authentication.SessionAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': [
-        'rest_framework.permissions.AllowAny',  # Changed from IsAuthenticated for testing
+        'rest_framework.permissions.IsAuthenticated',
     ],
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 25,
@@ -178,7 +179,11 @@ CELERY_BEAT_SCHEDULE = {
     },
     'cleanup-expired-tokens': {
         'task': 'accounts.tasks.cleanup_expired_tokens',
-        'schedule': timedelta(days=1),  # Clean up expired tokens daily
+        'schedule': crontab(hour=0, minute=0),
+    },
+    'check-fleet-compliance': {
+        'task': 'fleet.tasks.check_fleet_compliance',
+        'schedule': crontab(hour=6, minute=0),  # License/insurance/service due reminders
     },
     'retry-failed-notifications': {
         'task': 'notifications.tasks.retry_failed_notifications',
@@ -186,11 +191,11 @@ CELERY_BEAT_SCHEDULE = {
     },
     'send-daily-digest': {
         'task': 'notifications.tasks.send_daily_digest',
-        'schedule': timedelta(hours=8),  # Send daily digest every 8 hours
+        'schedule': crontab(hour=8, minute=0),
     },
     'cleanup-old-notifications': {
         'task': 'notifications.tasks.cleanup_old_notifications',
-        'schedule': timedelta(weeks=1),  # Clean up old notifications weekly
+        'schedule': crontab(hour=0, minute=30, day_of_week=0),
     },
 }
 
@@ -241,8 +246,16 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
 DATABASES = {
-    'default': env.db('DATABASE_URL', default='postgis://logistics:changeme@localhost:5432/logistics')
+    'default': env.db('DATABASE_URL', default='postgres://logistics:changeme@localhost:5432/logistics')
 }
+
+# `manage.py test` uses SQLite unless TEST_DATABASE_URL is set, so the suite runs
+# without needing CREATEDB rights on the Postgres server.
+TESTING = len(sys.argv) > 1 and sys.argv[1] == 'test'
+if TESTING:
+    DATABASES = {
+        'default': env.db('TEST_DATABASE_URL', default='sqlite://:memory:')
+    }
 
 
 # Password validation
@@ -281,3 +294,9 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = 'static/'
+
+if TESTING:
+    PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
+    CELERY_TASK_ALWAYS_EAGER = True
+    EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
+    AXES_ENABLED = False

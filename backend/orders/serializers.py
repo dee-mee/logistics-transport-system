@@ -9,6 +9,46 @@ class CustomerSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at']
 
 
+class PublicShipmentSerializer(serializers.ModelSerializer):
+    """What anyone holding a tracking code may see: no prices, phone numbers or POD images."""
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    events = serializers.SerializerMethodField()
+    current_location = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Shipment
+        fields = [
+            "tracking_code", "status", "status_display", "priority",
+            "pickup_address", "dropoff_address", "pickup_lat", "pickup_lng", "dropoff_lat", "dropoff_lng",
+            "pickup_window_start", "pickup_window_end", "delivered_at", "recipient_name",
+            "created_at", "updated_at", "events", "current_location",
+        ]
+
+    def get_events(self, obj):
+        return [
+            {
+                "status": e.status,
+                "description": e.location_description,
+                "lat": e.lat,
+                "lng": e.lng,
+                "created_at": e.created_at,
+            }
+            for e in obj.status_events.all().order_by("created_at")
+        ]
+
+    def get_current_location(self, obj):
+        if obj.status != Shipment.Status.IN_TRANSIT or not obj.vehicle_id:
+            return None
+        from tracking.models import VehicleLocationPing
+        ping = (
+            VehicleLocationPing.objects.filter(vehicle_id=obj.vehicle_id, lat__isnull=False)
+            .order_by("-recorded_at").first()
+        )
+        if ping is None:
+            return None
+        return {"lat": ping.lat, "lng": ping.lng, "recorded_at": ping.recorded_at}
+
+
 class ShipmentSerializer(serializers.ModelSerializer):
     customer_name = serializers.SerializerMethodField()
     driver_name = serializers.SerializerMethodField()
@@ -18,7 +58,11 @@ class ShipmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Shipment
         fields = "__all__"
-        read_only_fields = ["tracking_code"]
+        read_only_fields = [
+            "tracking_code", "organization", "driver", "vehicle",
+            "delivered_at", "recipient_name", "pod_signature", "pod_photo",
+            "delivery_notes", "failure_reason",
+        ]
 
     def get_customer_name(self, obj):
         try:

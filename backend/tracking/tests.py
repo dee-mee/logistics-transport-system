@@ -1,3 +1,114 @@
-from django.test import TestCase
+from decimal import Decimal
 
-# Create your tests here.
+from rest_framework import status
+from rest_framework.test import APIClient, APITestCase
+
+from factories import client_for, make_driver, make_org, make_shipment, make_user, make_vehicle
+from notifications.models import Notification
+from orders.models import Shipment
+from tracking.models import GPSAlert, VehicleLocationPing
+
+
+class PublicTrackingTests(APITestCase):
+    def setUp(self):
+        self.org = make_org()
+        self.shipment = make_shipment(self.org, price=Decimal('5000'), dropoff_contact_phone='+254711111111')
+
+    def test_anyone_can_track_by_code_without_private_fields(self):
+        response = APIClient().get(f'/api/tracking/track/{self.shipment.tracking_code.lower()}/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['tracking_code'], self.shipment.tracking_code)
+        for private in ('price', 'customer', 'driver', 'dropoff_contact_phone', 'pod_signature', 'notes'):
+            self.assertNotIn(private, response.data)
+
+    def test_bad_token_does_not_break_public_tracking(self):
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION='Bearer not-a-real-token')
+        response = client.get(f'/api/tracking/track/{self.shipment.tracking_code}/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_unknown_code_is_404(self):
+        self.assertEqual(APIClient().get('/api/tracking/track/SHP-NOPE/').status_code, 404)
+
+    def test_in_transit_shipment_shows_vehicle_position(self):
+        vehicle = make_vehicle(self.org)
+        Shipment.objects.filter(pk=self.shipment.pk).update(status='in_transit', vehicle=vehicle)
+        VehicleLocationPing.objects.create(organization=self.org, vehicle=vehicle, lat=Decimal('-1.1'), lng=Decimal('36.9'))
+        response = APIClient().get(f'/api/tracking/track/{self.shipment.tracking_code}/')
+        self.assertEqual(response.data['current_location']['lat'], Decimal('-1.100000'))
+
+
+class LocationReportTests(APITestCase):
+    def setUp(self):
+        self.org = make_org()
+        self.vehicle = make_vehicle(self.org)
+        self.driver = make_driver(self.org, vehicle=self.vehicle)
+        self.client = client_for(self.driver.user)
+
+    def report(self, **data):
+        return self.client.post('/api/tracking/location-pings/report_location/', data, format='json')
+
+    def test_records_ping_with_movement_data(self):
+        response = self.report(lat=-1.29, lng=36.82, speed_kmh=55, heading_deg=90, odometer_km=12000)
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        ping = VehicleLocationPing.objects.get()
+        self.assertEqual(ping.speed_kmh, Decimal('55'))
+        self.assertEqual(ping.vehicle, self.vehicle)
+        self.vehicle.refresh_from_db()
+        self.assertEqual(self.vehicle.current_odometer, 12000)
+
+    def test_rejects_bad_coordinates(self):
+        self.assertEqual(self.report(lat=123, lng=36).status_code, 400)
+        self.assertEqual(self.report(lat='x', lng=36).status_code, 400)
+        self.assertEqual(self.report(lat=-1, lng=36, speed_kmh=-5).status_code, 400)
+
+    def test_live_map_shows_latest_position_per_vehicle(self):
+        self.report(lat=-1.0, lng=36.0)
+        self.report(lat=-1.5, lng=36.5)
+        other = make_vehicle(self.org)
+        VehicleLocationPing.objects.create(organization=self.org, vehicle=other, lat=Decimal('-2'), lng=Decimal('37'))
+
+        dispatcher = client_for(make_user(self.org, 'dispatcher'))
+        data = dispatcher.get('/api/tracking/location-pings/live_map/').data
+        self.assertEqual(len(data), 2)
+        mine = next(row for row in data if row['plate_number'] == self.vehicle.plate_number)
+        self.assertEqual(mine['lat'], -1.5)
+
+
+class AlertTests(APITestCase):
+    def setUp(self):
+        self.org = make_org()
+        self.dispatcher = make_user(self.org, 'dispatcher')
+        self.manager = make_user(self.org, 'manager')
+        self.vehicle = make_vehicle(self.org)
+        self.driver = make_driver(self.org, vehicle=self.vehicle)
+
+    def test_sos_raises_urgent_alert_and_notifies_ops(self):
+        response = client_for(self.driver.user).post('/api/tracking/alerts/sos/', {'lat': -1.3, 'lng': 36.8}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        alert = GPSAlert.objects.get()
+        self.assertEqual(alert.alert_type, 'sos')
+        self.assertEqual(alert.severity, 'urgent')
+        self.assertEqual(alert.vehicle, self.vehicle)
+        notified = set(Notification.objects.filter(type='gps_alert', channel='in_app').values_list('user_id', flat=True))
+        self.assertIn(self.dispatcher.id, notified)
+        self.assertIn(self.manager.id, notified)
+        self.assertNotIn(self.driver.user_id, notified)
+
+    def test_non_driver_cannot_sos(self):
+        response = client_for(self.dispatcher).post('/api/tracking/alerts/sos/', {}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_creating_alert_with_vehicle_works(self):
+        response = client_for(self.dispatcher).post('/api/tracking/alerts/', {
+            'vehicle': str(self.vehicle.id), 'alert_type': 'breakdown', 'severity': 'high',
+            'title': 'Flat tyre', 'description': 'Rear left',
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+
+    def test_acknowledge_and_resolve(self):
+        alert = GPSAlert.objects.create(organization=self.org, vehicle=self.vehicle, alert_type='delay', title='Late')
+        client = client_for(self.dispatcher)
+        self.assertEqual(client.post(f'/api/tracking/alerts/{alert.id}/acknowledge/').data['status'], 'acknowledged')
+        response = client.post(f'/api/tracking/alerts/{alert.id}/resolve/', {'resolution_notes': 'Arrived'}, format='json')
+        self.assertEqual(response.data['status'], 'resolved')

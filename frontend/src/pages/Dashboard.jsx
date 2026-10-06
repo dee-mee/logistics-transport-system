@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { MapPin } from 'lucide-react';
 import StatCard from '../components/StatCard';
 import ActiveOrderCard from '../components/ActiveOrderCard';
 import MapPanel from '../components/MapPanel';
@@ -8,6 +7,8 @@ import TripDetailPanel from '../components/TripDetailPanel';
 import TransactionsTable from '../components/TransactionsTable';
 import client from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import DriverToolbar from '../components/DriverToolbar';
+import { roleOf } from '../utils/role';
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -38,53 +39,6 @@ export default function Dashboard() {
   // Transactions data
   const [transactions, setTransactions] = useState([]);
   
-  // Location reporting state
-  const [reportingLocation, setReportingLocation] = useState(false);
-
-  // Function for driver to report their current location
-  const reportCurrentLocation = async () => {
-    if (!navigator.geolocation) {
-      alert('Geolocation is not supported by your browser');
-      return;
-    }
-
-    setReportingLocation(true);
-    try {
-      const position = await new Promise((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, {
-          enableHighAccuracy: true,
-          timeout: 10000,
-          maximumAge: 0
-        });
-      });
-
-      const { latitude, longitude } = position.coords;
-      
-      // Round to 6 decimal places to match backend validation
-      const roundedLat = Math.round(latitude * 1000000) / 1000000;
-      const roundedLng = Math.round(longitude * 1000000) / 1000000;
-
-      // Send location to backend using the VehicleLocationPing endpoint
-      await client.post('/tracking/location-pings/report_location/', {
-        lat: roundedLat,
-        lng: roundedLng,
-        address: 'Driver reported location'
-      });
-
-      alert('Location reported successfully!');
-      if (selectedOrderId) {
-        fetchTripDetails(selectedOrderId);
-      }
-    } catch (error) {
-      console.error('Error reporting location:', error);
-      const errorMessage = error.response?.data?.error || error.response?.data?.detail ||
-        'Failed to report location. Please ensure location services are enabled and a vehicle is assigned.';
-      alert(errorMessage);
-    } finally {
-      setReportingLocation(false);
-    }
-  };
-
   useEffect(() => {
     if (user) {
       fetchDashboardData();
@@ -122,7 +76,7 @@ export default function Dashboard() {
         // Admins/Dispatchers: filter out delivered from active shipments section
         // Managers: only show in_transit shipments
         let activeShipments;
-        if (user?.role === 'manager') {
+        if (roleOf(user) === 'manager') {
           // Managers only see in_transit shipments
           activeShipments = shipments.filter(s => s.status === 'in_transit');
         } else {
@@ -134,7 +88,7 @@ export default function Dashboard() {
 
         // For Recent Activity, filter based on user role
         // Managers only see in_transit shipments in recent activity too
-        if (user?.role === 'manager') {
+        if (roleOf(user) === 'manager') {
           setAllShipments(shipments.filter(s => s.status === 'in_transit'));
         } else {
           // For others, use all shipments (including delivered)
@@ -144,7 +98,7 @@ export default function Dashboard() {
 
         // Calculate stats from real data (use the shipments variable directly, not state)
         // For managers, use only in_transit shipments for stats
-        const statsShipments = user?.role === 'manager' 
+        const statsShipments = roleOf(user) === 'manager' 
           ? shipments.filter(s => s.status === 'in_transit')
           : shipments;
         
@@ -154,7 +108,7 @@ export default function Dashboard() {
         
         // Calculate revenue from delivered shipments only (more realistic)
         // For managers, use statsShipments (in_transit only)
-        const deliveredShipments = user?.role === 'manager'
+        const deliveredShipments = roleOf(user) === 'manager'
           ? statsShipments.filter(s => s.status === 'in_transit')
           : shipments.filter(s => s.status === 'delivered');
         const totalRevenue = deliveredShipments.reduce((sum, s) => sum + (parseFloat(s.price) || 0), 0);
@@ -362,15 +316,8 @@ export default function Dashboard() {
           <h1 className="text-2xl font-semibold text-gray-900 mb-1">Dashboard</h1>
           <p className="text-sm text-gray-500">See all your shipment overview here.</p>
         </div>
-        {user?.role === 'driver' && (
-          <button
-            onClick={reportCurrentLocation}
-            disabled={reportingLocation}
-            className="flex items-center gap-2 bg-[#1e3a8a] text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-[#1e40af] transition-colors disabled:opacity-50"
-          >
-            <MapPin size={16} />
-            {reportingLocation ? 'Reporting...' : 'Report Current Location'}
-          </button>
+        {roleOf(user) === 'driver' && (
+          <DriverToolbar onReported={() => selectedOrderId && fetchTripDetails(selectedOrderId)} />
         )}
       </div>
       
@@ -411,7 +358,7 @@ export default function Dashboard() {
       {/* Active Orders Section */}
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-semibold text-gray-900">Active Shipments</h2>
-        {user?.role === 'driver' ? (
+        {roleOf(user) === 'driver' ? (
           <Link to="/trips" className="text-sm text-[#1e3a8a] hover:underline">
             View all trips
           </Link>
@@ -425,8 +372,8 @@ export default function Dashboard() {
       <div className="grid grid-cols-3 gap-6 mb-8">
         {activeOrders.length === 0 ? (
           <div className="col-span-3 bg-white rounded-xl shadow-card p-8 text-center text-gray-500">
-            <p className="mb-2">{user?.role === 'driver' ? 'No active shipments' : 'No shipments'}</p>
-            <p className="text-sm">{user?.role === 'driver' ? 'You have no active trips at the moment' : 'Create a shipment to get started'}</p>
+            <p className="mb-2">{roleOf(user) === 'driver' ? 'No active shipments' : 'No shipments'}</p>
+            <p className="text-sm">{roleOf(user) === 'driver' ? 'You have no active trips at the moment' : 'Create a shipment to get started'}</p>
           </div>
         ) : (
           activeOrders.map((order) => (
@@ -465,8 +412,8 @@ export default function Dashboard() {
           ) : (
             <div className="h-[400px] flex items-center justify-center text-gray-500">
               <div className="text-center">
-                <p className="mb-2">{user?.role === 'driver' ? 'No active trips' : 'No shipment selected'}</p>
-                <p className="text-sm">{user?.role === 'driver' ? 'Waiting for new assignment' : 'Select a shipment to view details'}</p>
+                <p className="mb-2">{roleOf(user) === 'driver' ? 'No active trips' : 'No shipment selected'}</p>
+                <p className="text-sm">{roleOf(user) === 'driver' ? 'Waiting for new assignment' : 'Select a shipment to view details'}</p>
               </div>
             </div>
           )}
@@ -476,7 +423,7 @@ export default function Dashboard() {
       {/* Transactions Table */}
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-semibold text-gray-900">Recent Activity</h2>
-        {user?.role === 'driver' ? (
+        {roleOf(user) === 'driver' ? (
           <Link to="/trips" className="text-sm text-[#1e3a8a] hover:underline">
             View all trips
           </Link>

@@ -27,12 +27,13 @@ class DriverVehicleAssignmentTests(TestCase):
             user=self.admin_user,
             role=OrganizationUser.Role.ADMIN,
         )
-        RolePermission.objects.create(
+        # Role permissions are seeded automatically when the organization is created
+        self.assertTrue(RolePermission.objects.filter(
             organization=self.organization,
             role=OrganizationUser.Role.ADMIN,
             module=PermissionGroup.Module.VEHICLES,
             access_level=RolePermission.AccessLevel.FULL,
-        )
+        ).exists())
         self.client.force_authenticate(self.admin_user)
 
         self.vehicle = Vehicle.objects.create(
@@ -84,3 +85,38 @@ class DriverVehicleAssignmentTests(TestCase):
         self.driver_two.refresh_from_db()
         self.assertIsNone(self.driver_two.assigned_vehicle)
         self.assertIn("already assigned", response.data["error"])
+
+
+class FleetComplianceTests(TestCase):
+    def test_blockers_and_daily_summary(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from factories import make_driver, make_org, make_user, make_vehicle
+        from fleet.compliance import driver_blockers, vehicle_blockers
+        from fleet.tasks import check_fleet_compliance
+        from notifications.models import Notification
+
+        today = timezone.localdate()
+        org = make_org()
+        admin = make_user(org, 'admin')
+        vehicle = make_vehicle(org, insurance_expiry=today - timedelta(days=1), next_service_due=today + timedelta(days=3))
+        driver = make_driver(org, vehicle=vehicle, license_expiry=today + timedelta(days=10))
+
+        self.assertEqual(driver_blockers(driver), [])
+        self.assertIn('insurance expired', vehicle_blockers(vehicle)[0])
+
+        check_fleet_compliance()
+        note = Notification.objects.get(user=admin, channel='in_app', type='maintenance_due')
+        self.assertIn('3 item(s)', note.title)
+        self.assertIn('license expires', note.message)
+        self.assertIn('insurance expired', note.message)
+        self.assertIn('service due', note.message)
+
+
+class CeleryScheduleTests(TestCase):
+    def test_every_scheduled_task_is_registered(self):
+        from django.conf import settings
+        from config.celery import app
+        app.loader.import_default_modules()
+        for entry in settings.CELERY_BEAT_SCHEDULE.values():
+            self.assertIn(entry['task'], app.tasks, entry['task'])

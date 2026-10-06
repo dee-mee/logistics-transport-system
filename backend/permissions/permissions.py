@@ -50,6 +50,10 @@ ACTION_TO_ACCESS_LEVEL = {
 class HasModuleAccess(permissions.BasePermission):
     """
     Permission class that checks if user has appropriate access level for a module.
+
+    A view can set `action_access = {'action_name': RolePermission.AccessLevel.VIEW}` to
+    let lower roles call specific actions (e.g. drivers starting their own trip); the
+    action itself must then check the caller owns the object.
     
     This class should be used in ViewSets to enforce organization-based permissions.
     Each ViewSet should define a `module` attribute mapping to a PermissionGroup.Module value.
@@ -92,8 +96,17 @@ class HasModuleAccess(permissions.BasePermission):
         if self.required_access_level:
             required_level = self.required_access_level
         else:
-            action = getattr(view, 'action', 'list')
-            required_level = ACTION_TO_ACCESS_LEVEL.get(action, RolePermission.AccessLevel.VIEW)
+            action = getattr(view, 'action', None) or 'list'
+            view_overrides = getattr(view, 'action_access', {})
+            if action in view_overrides:
+                required_level = view_overrides[action]
+            elif action in ACTION_TO_ACCESS_LEVEL:
+                required_level = ACTION_TO_ACCESS_LEVEL[action]
+            elif request.method in permissions.SAFE_METHODS:
+                required_level = RolePermission.AccessLevel.VIEW
+            else:
+                # Unlisted custom actions that change data need edit rights
+                required_level = RolePermission.AccessLevel.EDIT
         
         # Check role-based permissions
         role = None
@@ -165,53 +178,55 @@ class HasModuleAccess(permissions.BasePermission):
         except OrganizationUser.DoesNotExist:
             return False
         
-        # Admins can access all objects in their organization
-        if role == OrganizationUser.Role.ADMIN:
-            # Ensure object belongs to the same organization
-            if hasattr(obj, 'organization'):
-                return obj.organization == request.user.current_organization
+        # Every object must belong to the user's current organization
+        org = request.user.current_organization
+        obj_org_id = getattr(obj, 'organization_id', None)
+        if obj_org_id is not None and obj_org_id != getattr(org, 'id', None):
+            return False
+
+        # Staff roles can access all objects in their organization
+        if role in (
+            OrganizationUser.Role.OWNER,
+            OrganizationUser.Role.ADMIN,
+            OrganizationUser.Role.MANAGER,
+            OrganizationUser.Role.DISPATCHER,
+            OrganizationUser.Role.VIEWER,
+        ):
             return True
-        
+
         # Driver role: only their own assigned records
         if role == OrganizationUser.Role.DRIVER:
-            if hasattr(obj, 'driver'):
-                # Check if the shipment's driver matches the user's driver profile
-                driver_profile = getattr(request.user, 'driver_profile', None)
-                if driver_profile:
-                    return obj.driver == driver_profile
+            driver_profile = getattr(request.user, 'driver_profile', None)
+            if not driver_profile:
                 return False
-            if hasattr(obj, 'vehicle'):
-                # Check if driver is assigned to this vehicle
-                from fleet.models import Vehicle
-                try:
-                    vehicle = Vehicle.objects.get(id=obj.vehicle.id)
-                    driver_profile = getattr(request.user, 'driver_profile', None)
-                    if driver_profile:
-                        return vehicle.assigned_driver == driver_profile
-                    return False
-                except Vehicle.DoesNotExist:
-                    return False
+            if hasattr(obj, 'driver_id'):
+                return obj.driver_id == driver_profile.id
+            if hasattr(obj, 'vehicle_id'):
+                return obj.vehicle_id is not None and obj.vehicle_id == driver_profile.assigned_vehicle_id
             return False
 
-        # Customer role: only their own orders/shipments
+        # Customer role: only their own shipments
         if role == OrganizationUser.Role.CUSTOMER:
             if hasattr(obj, 'customer'):
-                return obj.customer == request.user
-            if hasattr(obj, 'order'):
-                return obj.order.customer == request.user
+                return obj.customer is not None and obj.customer.user_id == request.user.id
+            if hasattr(obj, 'shipment'):
+                return obj.shipment.customer.user_id == request.user.id
             return False
-
-        # Manager role: can view all records in their organization
-        if role == OrganizationUser.Role.MANAGER:
-            if hasattr(obj, 'organization'):
-                return obj.organization == request.user.current_organization
-            return True
-
-        # Dispatcher role: can access all records in their organization
-        if role == OrganizationUser.Role.DISPATCHER:
-            if hasattr(obj, 'organization'):
-                return obj.organization == request.user.current_organization
-            return True
 
         # Default: no object-level access
         return False
+
+def get_org_role(user):
+    """The user's role in their current organization, or None."""
+    from organizations.models import OrganizationUser
+
+    if not user or not user.is_authenticated or not user.current_organization_id:
+        return None
+    return (
+        OrganizationUser.objects.filter(organization_id=user.current_organization_id, user=user)
+        .values_list('role', flat=True)
+        .first()
+    )
+
+
+STAFF_ROLES = ('owner', 'admin', 'manager', 'dispatcher')

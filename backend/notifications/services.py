@@ -253,7 +253,7 @@ def send_sms_notification(self, notification_id):
         return f"Failed after {notification.retry_count} retries"
 
 
-@shared_task
+@shared_task(name='notifications.tasks.retry_failed_notifications')
 def retry_failed_notifications():
     """Retry failed notifications that haven't exceeded max retries."""
     failed_notifications = Notification.objects.filter(
@@ -273,7 +273,7 @@ def retry_failed_notifications():
     return f"Retrying {failed_notifications.count()} failed notifications"
 
 
-@shared_task
+@shared_task(name='notifications.tasks.cleanup_old_notifications')
 def cleanup_old_notifications():
     """Clean up old notifications (older than 90 days)."""
     from datetime import timedelta
@@ -287,7 +287,7 @@ def cleanup_old_notifications():
     return f"Cleaned up {old_notifications[0]} old notifications"
 
 
-@shared_task
+@shared_task(name='notifications.tasks.send_daily_digest')
 def send_daily_digest():
     """Send daily digest of notifications to users who enabled it."""
     from datetime import timedelta
@@ -333,3 +333,30 @@ def send_daily_digest():
                 logger.error(f"Failed to send daily digest to {user.email}: {str(e)}")
     
     return "Daily digest processing completed"
+
+OPS_ROLES = ('owner', 'admin', 'dispatcher')
+
+
+def notify_organization(organization, notification_type, title, message, roles=OPS_ROLES,
+                        related_object_type=None, related_object_id=None, exclude_user_ids=()):
+    """Send the same notification to every active member of `organization` holding one of `roles`."""
+    from organizations.models import OrganizationUser
+
+    members = OrganizationUser.objects.filter(
+        organization=organization, role__in=roles, is_active=True
+    ).exclude(user_id__in=exclude_user_ids).select_related('user')
+    sent = 0
+    for member in members:
+        try:
+            NotificationService.send_notification(
+                user=member.user,
+                notification_type=notification_type,
+                title=title,
+                message=message,
+                related_object_type=related_object_type,
+                related_object_id=related_object_id,
+            )
+            sent += 1
+        except Exception as e:
+            logger.error(f"Failed to notify {member.user.username}: {e}")
+    return sent

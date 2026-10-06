@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { User, Mail, Phone, Building, Calendar, Edit, Save, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import client from '../api/client';
+import { roleOf } from '../utils/role';
 
 function Profile() {
   const { user, refreshUser } = useAuth();
@@ -112,7 +113,7 @@ function Profile() {
               <h2 className="text-xl font-semibold text-gray-900">
                 {user?.first_name} {user?.last_name}
               </h2>
-              <p className="text-gray-500 capitalize">{user?.role || 'Admin'}</p>
+              <p className="text-gray-500 capitalize">{roleOf(user) || 'Member'}</p>
             </div>
           </div>
         </div>

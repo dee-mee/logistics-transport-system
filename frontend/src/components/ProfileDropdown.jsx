@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { User, Settings, LogOut, ChevronDown } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { roleOf } from '../utils/role';
 
 function ProfileDropdown({ user }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -24,7 +25,7 @@ function ProfileDropdown({ user }) {
         </div>
         <div className="text-left">
           <div className="text-sm font-medium">{user?.username || 'User'}</div>
-          <div className="text-xs text-white/70 capitalize">{user?.role || 'Admin'}</div>
+          <div className="text-xs text-white/70 capitalize">{roleOf(user) || 'Member'}</div>
         </div>
         <ChevronDown size={16} className={`transition-transform ${isOpen ? 'rotate-180' : ''}`} />
       </button>

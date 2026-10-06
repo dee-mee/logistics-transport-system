@@ -11,7 +11,7 @@ from django.utils.decorators import method_decorator
 from django.utils import timezone
 from .serializers import UserSerializer, RegisterSerializer, CustomTokenObtainPairSerializer
 from .services import AuditLogService
-from permissions.permissions import HasModuleAccess
+from permissions.permissions import HasModuleAccess, get_org_role
 from permissions.models import PermissionGroup
 
 User = get_user_model()
@@ -157,61 +157,27 @@ class UserViewSet(viewsets.ModelViewSet):
         # RegisterSerializer is only used via the dedicated RegisterView endpoint
         return UserSerializer
 
+    def _is_org_admin(self):
+        user = self.request.user
+        if user.is_superuser or user.is_staff:
+            return True
+        return get_org_role(user) in ('owner', 'admin')
+
     def create(self, request, *args, **kwargs):
-        serializer = self.get_serializer(data=request.data)
+        if not self._is_org_admin():
+            return Response({'error': 'Only organization owners and admins can create users'},
+                            status=status.HTTP_403_FORBIDDEN)
+        data = request.data.copy()
+        # New users join the admin's own organization unless one is chosen explicitly
+        if not data.get('organization_id') and request.user.current_organization_id:
+            data['organization_id'] = str(request.user.current_organization_id)
+            data['organization_role'] = data.get('organization_role') or data.get('role') or 'viewer'
+        serializer = self.get_serializer(data=data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
-        
-        # Set current_organization if creating through admin viewset
-        if request.user.current_organization and not user.current_organization:
-            user.current_organization = request.user.current_organization
-            user.save()
-        
-        # Log user creation
+
         AuditLogService.log_user_create(request.user, user, request)
-        
-        # Auto-create driver profile if role is driver
-        if user.role == 'driver':
-            from fleet.models import Driver
-            from datetime import datetime, timedelta
-            # Set license expiry to 1 year from now as default
-            default_expiry = datetime.now().date() + timedelta(days=365)
-            try:
-                # Check if driver profile already exists
-                if not hasattr(user, 'driver_profile'):
-                    Driver.objects.create(
-                        user=user,
-                        license_number='TEMP-' + user.username.upper(),
-                        license_type='commercial',
-                        license_expiry=default_expiry,
-                        employment_type='full_time',
-                        status='available'
-                    )
-            except Exception as e:
-                # Log error but don't fail user creation
-                print(f"Error creating driver profile: {e}")
-        
-        # Auto-create customer profile if role is customer
-        if user.role == 'customer':
-            from orders.models import Customer
-            try:
-                # Check if customer profile already exists
-                if not hasattr(user, 'customer_profile'):
-                    Customer.objects.create(
-                        user=user,
-                        contact_name=f"{user.first_name} {user.last_name}" if user.first_name or user.last_name else user.username,
-                        contact_phone=user.phone_number or '',
-                        contact_email=user.email
-                    )
-            except Exception as e:
-                # Log error but don't fail user creation
-                print(f"Error creating customer profile: {e}")
-        
-        # Return user data instead of JWT tokens for admin creation
-        return Response(
-            UserSerializer(user).data,
-            status=status.HTTP_201_CREATED,
-        )
+        return Response(UserSerializer(user, context={'request': request}).data, status=status.HTTP_201_CREATED)
 
     def get_queryset(self):
         # Superusers see all users, others see scoped results
@@ -228,8 +194,8 @@ class UserViewSet(viewsets.ModelViewSet):
             if self.request.user.is_staff or org_user.role in [OrganizationUser.Role.ADMIN, OrganizationUser.Role.OWNER]:
                 # Scope to admin's current organization to prevent cross-tenant leak
                 return User.objects.filter(
-                    current_organization=self.request.user.current_organization
-                )
+                    organization_memberships__organization=self.request.user.current_organization
+                ).distinct()
         except OrganizationUser.DoesNotExist:
             pass
         
@@ -255,6 +221,11 @@ class UserViewSet(viewsets.ModelViewSet):
         serializer.save()
 
     def perform_destroy(self, instance):
+        from rest_framework.exceptions import PermissionDenied
+        if not self._is_org_admin():
+            raise PermissionDenied('Only organization owners and admins can delete users')
+        if instance.pk == self.request.user.pk:
+            raise PermissionDenied('You cannot delete your own account here')
         username = instance.username
         AuditLogService.log_user_delete(self.request.user, username, self.request)
         instance.delete()

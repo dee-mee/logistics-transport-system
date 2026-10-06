@@ -7,9 +7,11 @@ import uuid
 class User(AbstractUser):
     ROLE_CHOICES = [
         ('admin', 'Admin'),
+        ('manager', 'Manager'),
         ('dispatcher', 'Dispatcher'),
         ('driver', 'Driver'),
         ('customer', 'Customer'),
+        ('viewer', 'Viewer'),
     ]
     
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='customer')

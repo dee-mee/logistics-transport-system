@@ -17,6 +17,7 @@ class Notification(models.Model):
         PASSWORD_RESET = "password_reset", "Password Reset"
         ACCOUNT_VERIFICATION = "account_verification", "Account Verification"
         DOCUMENT_EXPIRY = "document_expiry", "Document Expiry"
+        ADMIN_CUSTOM = "admin_custom", "Admin Custom"
 
     class Channel(models.TextChoices):
         IN_APP = "in_app", "In-App"
@@ -96,6 +97,7 @@ class NotificationPreference(models.Model):
     in_app_fuel_anomaly = models.BooleanField(default=True)
     in_app_password_reset = models.BooleanField(default=True)
     in_app_account_verification = models.BooleanField(default=True)
+    in_app_admin_custom = models.BooleanField(default=True)
     
     # Daily digest settings
     daily_digest_enabled = models.BooleanField(default=True)

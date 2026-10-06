@@ -86,6 +86,14 @@ class Document(models.Model):
     file_size = models.PositiveIntegerField(null=True, blank=True, help_text="File size in bytes")
     file_url = models.URLField(blank=True, help_text="External URL if file is stored elsewhere")
     
+    # Ownership
+    organization = models.ForeignKey(
+        'organizations.Organization', on_delete=models.CASCADE, null=True, blank=True, related_name='documents'
+    )
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='uploaded_documents'
+    )
+
     # Verification
     is_verified = models.BooleanField(default=False)
     verified_by = models.ForeignKey(
