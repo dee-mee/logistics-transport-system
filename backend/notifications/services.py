@@ -15,7 +15,7 @@ class NotificationService:
     
     @staticmethod
     def send_notification(user, notification_type, title, message, 
-                         related_object_type=None, related_object_id=None):
+                         related_object_type=None, related_object_id=None, external_suffix=''):
         """
         Send notification through user's preferred channels.
         
@@ -26,6 +26,8 @@ class NotificationService:
             message: Notification message
             related_object_type: Optional related object type
             related_object_id: Optional related object ID
+            external_suffix: Extra text for email and SMS only, e.g. a map link that the
+                in-app view already offers as a button
         """
         # Get or create user preferences
         preferences, created = NotificationPreference.objects.get_or_create(user=user)
@@ -50,7 +52,7 @@ class NotificationService:
                 user=user,
                 type=notification_type,
                 title=title,
-                message=message,
+                message=(f"{message}\n{external_suffix}" if external_suffix and channel != Notification.Channel.IN_APP else message),
                 channel=channel,
                 related_object_type=related_object_type,
                 related_object_id=related_object_id

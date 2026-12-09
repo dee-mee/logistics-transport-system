@@ -67,6 +67,10 @@ def gps_alert_created(sender, instance, created, **kwargs):
         organization_id=instance.organization_id, role__in=roles, is_active=True
     ).select_related('user')
     reporter_id = instance.driver.user_id if instance.driver_id else None
+    # People reading this on a phone need to see where the driver is, not just that they need help
+    map_link = ''
+    if instance.lat is not None and instance.lng is not None:
+        map_link = f"Location: https://www.google.com/maps/search/?api=1&query={instance.lat},{instance.lng}"
     for org_user in org_users:
         if org_user.user_id == reporter_id:
             continue
@@ -77,7 +81,8 @@ def gps_alert_created(sender, instance, created, **kwargs):
                 title=title,
                 message=instance.description or instance.title or "Alert raised",
                 related_object_type='GPSAlert',
-                related_object_id=instance.id
+                related_object_id=instance.id,
+                external_suffix=map_link,
             )
         except Exception as e:
             import logging

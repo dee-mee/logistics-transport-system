@@ -95,6 +95,21 @@ class AlertTests(APITestCase):
         self.assertIn(self.manager.id, notified)
         self.assertNotIn(self.driver.user_id, notified)
 
+    def test_sos_location_is_visible_to_ops(self):
+        client_for(self.driver.user).post('/api/tracking/alerts/sos/', {'lat': -1.3, 'lng': 36.8}, format='json')
+
+        response = client_for(self.dispatcher).get('/api/notifications/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        rows = response.data.get('results', response.data)
+        sos = next(n for n in rows if n['related_object_type'] == 'GPSAlert')
+        self.assertEqual(sos['location']['lat'], -1.3)
+        self.assertEqual(sos['location']['lng'], 36.8)
+        self.assertEqual(sos['location']['alert_type'], 'sos')
+
+        alerts = client_for(self.dispatcher).get('/api/dashboard/metrics/alerts/').data
+        self.assertEqual(alerts[0]['entity_type'], 'sos')  # urgent SOS sorts to the top
+        self.assertEqual((alerts[0]['lat'], alerts[0]['lng']), (-1.3, 36.8))
+
     def test_non_driver_cannot_sos(self):
         response = client_for(self.dispatcher).post('/api/tracking/alerts/sos/', {}, format='json')
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
@@ -112,3 +127,28 @@ class AlertTests(APITestCase):
         self.assertEqual(client.post(f'/api/tracking/alerts/{alert.id}/acknowledge/').data['status'], 'acknowledged')
         response = client.post(f'/api/tracking/alerts/{alert.id}/resolve/', {'resolution_notes': 'Arrived'}, format='json')
         self.assertEqual(response.data['status'], 'resolved')
+
+
+class SosMessageTests(APITestCase):
+    def test_sos_sms_and_email_carry_a_map_link_but_in_app_does_not(self):
+        from notifications.models import Notification
+        org = make_org()
+        dispatcher = make_user(org, 'dispatcher')
+        driver = make_driver(org, vehicle=make_vehicle(org))
+        client_for(driver.user).post('/api/tracking/alerts/sos/', {'lat': -1.3, 'lng': 36.8}, format='json')
+
+        sent = {n.channel: n.message for n in Notification.objects.filter(user=dispatcher, type='gps_alert')}
+        self.assertIn('google.com/maps', sent['sms'])
+        self.assertIn('-1.3', sent['sms'])
+        self.assertIn('google.com/maps', sent['email'])
+        self.assertNotIn('google.com/maps', sent['in_app'])
+
+
+class LegacyLocationReportTests(APITestCase):
+    def test_location_without_shipment_is_actually_saved(self):
+        org = make_org()
+        driver = make_driver(org, vehicle=make_vehicle(org))
+        response = client_for(driver.user).post(
+            '/api/tracking/status-events/report_driver_location/', {'lat': -1.3, 'lng': 36.8}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertTrue(VehicleLocationPing.objects.filter(driver=driver, lat=Decimal('-1.300000')).exists())

@@ -6,6 +6,7 @@ import MapPanel from '../components/MapPanel';
 import TripDetailPanel from '../components/TripDetailPanel';
 import TransactionsTable from '../components/TransactionsTable';
 import client from '../api/client';
+import { fetchTruckRoute } from "../utils/routing";
 import { useAuth } from '../context/AuthContext';
 import DriverToolbar from '../components/DriverToolbar';
 import { roleOf } from '../utils/role';
@@ -175,19 +176,6 @@ export default function Dashboard() {
     return false;
   }
 
-  // Helper: call OSRM with an ordered list of [lat, lng] waypoints
-  async function routeViaOSRM(points) {
-    // OSRM wants lng,lat and semicolon-separated coordinate pairs
-    const coordString = points.map(([lat, lng]) => `${lng},${lat}`).join(';');
-    const url = `https://router.project-osrm.org/route/v1/driving/${coordString}?overview=full&geometries=geojson`;
-    const res = await fetch(url);
-    const data = await res.json();
-    if (data.routes && data.routes[0]) {
-      return data.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-    }
-    return null; // let caller fall back to straight line
-  }
-
   const fetchTripDetails = async (orderId) => {
     if (!orderId) return;
 
@@ -263,7 +251,7 @@ export default function Dashboard() {
 
       if (needsRouting(orderedCoords)) {
         try {
-          const routed = await routeViaOSRM(orderedCoords);
+          const routed = await fetchTruckRoute(orderedCoords);
           if (routed) {
             finalWaypoints = routed.map((coord, i) => ({
               lat: coord[0],
@@ -275,7 +263,7 @@ export default function Dashboard() {
             }));
           }
         } catch (routingError) {
-          console.error('OSRM routing failed:', routingError);
+          console.error('Truck routing failed:', routingError);
         }
       }
 

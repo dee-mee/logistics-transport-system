@@ -1,11 +1,13 @@
 import { useState, useEffect } from 'react';
 import { Bell, X, Check, AlertCircle, Info, CheckCircle } from 'lucide-react';
 import client from '../api/client';
+import LocationMapModal, { LocationLink } from './LocationMapModal';
 
 function NotificationDropdown() {
   const [isOpen, setIsOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [mapLocation, setMapLocation] = useState(null);
 
   useEffect(() => {
     loadNotifications();
@@ -108,7 +110,21 @@ function NotificationDropdown() {
                         {getNotificationIcon(notification.type)}
                       </div>
                       <div className="flex-1">
+                        {notification.title && (
+                          <p className="text-sm font-semibold text-gray-900">{notification.title}</p>
+                        )}
                         <p className="text-sm text-gray-900">{notification.message}</p>
+                        {notification.location && (
+                          <LocationLink
+                            {...notification.location}
+                            className="mt-1"
+                            onClick={() => {
+                              markAsRead(notification.id);
+                              setIsOpen(false);
+                              setMapLocation({ ...notification.location, title: notification.title });
+                            }}
+                          />
+                        )}
                         <p className="text-xs text-gray-500 mt-1">
                           {new Date(notification.created_at).toLocaleString()}
                         </p>
@@ -132,6 +148,7 @@ function NotificationDropdown() {
           </div>
         </>
       )}
+      <LocationMapModal location={mapLocation} onClose={() => setMapLocation(null)} />
     </div>
   );
 }

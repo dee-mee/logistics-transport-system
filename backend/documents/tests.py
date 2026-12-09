@@ -43,3 +43,39 @@ class DocumentAccessTests(APITestCase):
             'document_type': 'passport', 'title': 'Not mine', 'expiry_date': '2030-01-01',
         }, format='json')
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN, response.data)
+
+
+class DocumentReminderTests(APITestCase):
+    def setUp(self):
+        from datetime import date, timedelta
+        self.org = make_org()
+        self.admin = make_user(self.org, 'admin')
+        self.vehicle = make_vehicle(self.org)
+        self.driver = make_driver(self.org, vehicle=self.vehicle)
+        self.insurance = Document.objects.create(
+            organization=self.org, entity_type='vehicle', entity_id=str(self.vehicle.id),
+            document_type='insurance', title='Insurance', expiry_date=date.today() + timedelta(days=10),
+        )
+
+    def in_app(self, user):
+        from notifications.models import Notification
+        return list(Notification.objects.filter(user=user, type='document_expiry', channel='in_app'))
+
+    def test_send_reminder_notifies_driver_and_admin(self):
+        response = client_for(self.admin).post(f'/api/documents/documents/{self.insurance.id}/send_reminder/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(response.data['notified'], 2)
+
+        [to_driver] = self.in_app(self.driver.user)
+        self.assertIn(self.vehicle.plate_number, to_driver.message)
+        self.assertIn('10 days left', to_driver.message)
+        self.assertEqual(len(self.in_app(self.admin)), 1)
+        self.insurance.refresh_from_db()
+        self.assertIsNotNone(self.insurance.last_reminder_sent)
+
+    def test_daily_expiry_check_reaches_vehicle_drivers(self):
+        # This path used to crash on a missing relation and notify nobody
+        from documents.signals import check_and_send_expiry_notifications
+        check_and_send_expiry_notifications()
+        self.assertEqual(len(self.in_app(self.driver.user)), 1)
+        self.assertEqual(len(self.in_app(self.admin)), 1)

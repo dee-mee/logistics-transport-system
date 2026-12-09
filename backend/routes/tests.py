@@ -1,9 +1,14 @@
 from decimal import Decimal
+from unittest.mock import patch
+
+from django.core.cache import cache
+from django.test import override_settings
 
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from factories import client_for, make_driver, make_org, make_shipment, make_user, make_vehicle
+from routes import road_network
 from routes.models import Route, RouteStop
 
 # Depot in Nairobi CBD plus three drop points; listed in a deliberately zig-zag order
@@ -101,3 +106,112 @@ class RoutePlanningTests(APITestCase):
         response = drv.post(f'/api/routes/routes/{self.route_id}/start/')
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
         self.assertEqual(response.data['status'], 'in_progress')
+
+
+def _encode(coords, precision=6):
+    """Polyline-encode [[lat, lng], ...] the way Valhalla does (test helper)."""
+    out, prev = [], [0, 0]
+    for point in coords:
+        for axis in (0, 1):
+            value = round(point[axis] * 10 ** precision)
+            delta, prev[axis] = value - prev[axis], value
+            delta = ~(delta << 1) if delta < 0 else delta << 1
+            while delta >= 0x20:
+                out.append(chr((0x20 | (delta & 0x1F)) + 63))
+                delta >>= 5
+            out.append(chr(delta + 63))
+    return ''.join(out)
+
+
+def fake_valhalla(calls):
+    """A stand-in routing server: each leg is a straight 10 km / 15 min hop."""
+    def post(endpoint, body):
+        calls.append((endpoint, body))
+        locations = body.get('locations') or body.get('sources')
+        if endpoint == 'route':
+            return {'trip': {'legs': [
+                {'summary': {'length': 10.0, 'time': 900},
+                 'shape': _encode([[a['lat'], a['lon']], [b['lat'], b['lon']]])}
+                for a, b in zip(locations, locations[1:])
+            ]}}
+        return {'sources_to_targets': [
+            [{'distance': abs(a['lat'] - b['lat']) * 100 + abs(a['lon'] - b['lon']) * 100} for b in locations]
+            for a in locations
+        ]}
+    return post
+
+
+@override_settings(ROUTING_URL='http://routing.test')
+class RoadNetworkTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.calls = []
+        patcher = patch.object(road_network, '_post', side_effect=fake_valhalla(self.calls))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_route_excludes_restricted_roads_and_keeps_stops_off_motorways(self):
+        result = road_network.truck_route([(-1.3192, 36.9278), (-1.2650, 36.8030)])
+        self.assertEqual(result['km'], 10.0)
+        self.assertEqual(result['minutes'], 15)
+        self.assertEqual(result['shape'][0], [-1.3192, 36.9278])
+
+        endpoint, body = self.calls[0]
+        self.assertEqual(endpoint, 'route')
+        self.assertEqual(body['costing'], 'truck')
+        excluded = body['exclude_locations']
+        self.assertGreater(len(excluded), 30)  # both carriageways of the Nairobi Expressway
+        # Only motorway-class road is blocked, so Mombasa Road / Uhuru Highway stay usable
+        self.assertTrue(all(e['search_filter'] == {'min_road_class': 'motorway', 'max_road_class': 'motorway'} for e in excluded))
+        self.assertTrue(all(loc['search_filter'] == {'max_road_class': 'trunk'} for loc in body['locations']))
+
+    def test_long_routes_are_split_into_chunks_that_join_up(self):
+        points = [(-1.0 - i * 0.01, 36.8) for i in range(30)]
+        result = road_network.truck_route(points)
+        self.assertEqual(len(result['legs']), 29)
+        self.assertEqual(len([c for c in self.calls if c[0] == 'route']), 2)
+        self.assertEqual(self.calls[1][1]['locations'][0]['lat'], self.calls[0][1]['locations'][-1]['lat'])
+
+    def test_results_are_cached(self):
+        road_network.truck_route([(-1.3, 36.9), (-1.2, 36.8)])
+        road_network.truck_route([(-1.3, 36.9), (-1.2, 36.8)])
+        self.assertEqual(len(self.calls), 1)
+
+    def test_route_planner_uses_road_distances(self):
+        dispatcher = make_user(make_org(), 'dispatcher')
+        api = client_for(dispatcher)
+        route_id = api.post('/api/routes/routes/', {'name': 'Road run'}, format='json').data['id']
+        for name, lat, lng in POINTS[:3]:
+            api.post(f'/api/routes/routes/{route_id}/add_stop/', {'name': name, 'address': name, 'lat': lat, 'lng': lng}, format='json')
+        route = Route.objects.get(pk=route_id)
+        self.assertEqual(route.total_distance_km, Decimal('20.00'))  # two 10 km road legs
+        legs = list(route.stops.order_by('sequence_number').values_list('estimated_travel_time_minutes', flat=True))
+        self.assertEqual(legs, [None, 15, 15])
+
+        geometry = api.get(f'/api/routes/routes/{route_id}/geometry/').data
+        self.assertTrue(geometry['on_roads'])
+
+    def test_road_route_endpoint(self):
+        api = client_for(make_user(make_org(), 'dispatcher'))
+        response = api.post('/api/routes/road-route/', {'points': [[-1.3, 36.9], [-1.2, 36.8]]}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['on_roads'])
+        self.assertEqual(response.data['km'], 10.0)
+
+        bad = api.post('/api/routes/road-route/', {'points': [[-1.3, 36.9]]}, format='json')
+        self.assertEqual(bad.status_code, status.HTTP_400_BAD_REQUEST)
+        junk = api.post('/api/routes/road-route/', {'points': 'nope'}, format='json')
+        self.assertEqual(junk.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class RoadNetworkFallbackTests(APITestCase):
+    def test_without_routing_server_maps_fall_back_to_straight_lines(self):
+        api = client_for(make_user(make_org(), 'dispatcher'))
+        response = api.post('/api/routes/road-route/', {'points': [[-1.3, 36.9], [-1.2, 36.8]]}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(response.data['on_roads'])
+        self.assertEqual(response.data['shape'], [[-1.3, 36.9], [-1.2, 36.8]])
+
+    def test_road_route_needs_login(self):
+        response = self.client.post('/api/routes/road-route/', {'points': [[-1.3, 36.9], [-1.2, 36.8]]}, format='json')
+        self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))

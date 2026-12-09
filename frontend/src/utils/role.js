@@ -35,3 +35,21 @@ export function apiError(err, fallback = "Something went wrong") {
   if (data.detail) return data.detail;
   return Object.values(data).flat().join(" ") || fallback;
 }
+
+// "in 1h 25m" style duration for ETAs
+export function formatDuration(minutes) {
+  if (minutes == null) return "";
+  if (minutes < 1) return "any minute now";
+  const h = Math.floor(minutes / 60);
+  const m = Math.round(minutes % 60);
+  return h ? `${h}h ${m}m` : `${m} min`;
+}
+
+// Arrival time, with the day when it isn't today
+export function formatEta(iso) {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const today = new Date();
+  if (d.toDateString() === today.toDateString()) return time;
+  return `${d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}, ${time}`;
+}

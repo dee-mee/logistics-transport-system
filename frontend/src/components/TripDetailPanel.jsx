@@ -1,3 +1,5 @@
+import { formatDuration, formatEta } from "../utils/role";
+
 function TripDetailPanel({ tripDetails }) {
   if (!tripDetails) {
     return (
@@ -19,10 +21,25 @@ function TripDetailPanel({ tripDetails }) {
     { label: 'Priority', value: tripDetails.priority },
     { label: 'Pickup', value: tripDetails.pickup_address },
   ];
+  const eta = tripDetails.eta;
 
   return (
     <div className="p-6">
       <h3 className="text-lg font-semibold text-navy mb-6">Shipment Details</h3>
+
+      {eta && (
+        <div className="mb-4 rounded-lg border border-teal/30 bg-teal-light/50 p-3">
+          <div className="text-xs text-gray-500 mb-1">Estimated arrival</div>
+          <div className="text-sm font-semibold text-navy">
+            {formatEta(eta.eta)} · {formatDuration(eta.remaining_minutes)} · {eta.remaining_km} km to go
+          </div>
+          {eta.stale && (
+            <div className="text-xs text-amber-700 mt-1">
+              Last position {new Date(eta.location_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: ask the driver to share location for a fresher ETA.
+            </div>
+          )}
+        </div>
+      )}
       
       <div className="grid grid-cols-2 gap-4">
         {details.map((detail) => (

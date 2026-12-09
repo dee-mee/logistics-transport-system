@@ -4,6 +4,7 @@ import { MapPin } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import client from '../api/client';
+import { fetchTruckRoute } from "../utils/routing";
 import { getShipmentColor } from '../utils/shipmentColors';
 import { useAuth } from '../context/AuthContext';
 import { roleOf } from '../utils/role';
@@ -162,24 +163,8 @@ function DriverTracking({ shipment }) {
             const pickup = [parseFloat(shipment.pickup_lat), parseFloat(shipment.pickup_lng)];
             const dropoff = [parseFloat(shipment.dropoff_lat), parseFloat(shipment.dropoff_lng)];
 
-            try {
-              const osrmResponse = await fetch(
-                `https://router.project-osrm.org/route/v1/driving/${pickup[1]},${pickup[0]};${dropoff[1]},${dropoff[0]}?overview=full&geometries=geojson`
-              );
-              const osrmData = await osrmResponse.json();
-
-              if (osrmData.routes && osrmData.routes[0]) {
-                const routeCoords = osrmData.routes[0].geometry.coordinates.map((coord) =>
-                  [coord[1], coord[0]]
-                );
-                setLocationHistory(routeCoords);
-              } else {
-                setLocationHistory([pickup, dropoff]);
-              }
-            } catch (routingError) {
-              console.error('DriverTracking OSRM routing failed:', routingError);
-              setLocationHistory([pickup, dropoff]);
-            }
+            const routeCoords = await fetchTruckRoute([pickup, dropoff]);
+            setLocationHistory(routeCoords || [pickup, dropoff]);
           }
         }
       } catch (error) {

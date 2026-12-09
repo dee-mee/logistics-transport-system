@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
 import { AlertTriangle, Clock, MapPin, Wrench } from 'lucide-react';
 import client from '../api/client';
+import LocationMapModal, { LocationLink } from '../components/LocationMapModal';
 
-const AlertCard = ({ alert }) => {
+const AlertCard = ({ alert, onShowLocation }) => {
   const getSeverityColor = (severity) => {
     const colors = {
+      'urgent': 'bg-red-100 border-red-600 text-red-900',
       'critical': 'bg-red-100 border-red-500 text-red-800',
       'high': 'bg-orange-100 border-orange-500 text-orange-800',
       'medium': 'bg-yellow-100 border-yellow-500 text-yellow-800',
@@ -33,6 +35,10 @@ const AlertCard = ({ alert }) => {
           {alert.related_vehicle && (
             <div className="text-sm mt-1 font-medium text-gray-800">Vehicle: {alert.related_vehicle}</div>
           )}
+          {alert.related_driver && (
+            <div className="text-sm mt-1 text-gray-800">Driver: {alert.related_driver}</div>
+          )}
+          <LocationLink lat={alert.lat} lng={alert.lng} address={alert.address} onClick={onShowLocation} className="mt-2" />
         </div>
         <div className="text-sm text-gray-500">
           {new Date(alert.created_at).toLocaleTimeString()}
@@ -46,6 +52,7 @@ const Alerts = () => {
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [mapLocation, setMapLocation] = useState(null);
 
   useEffect(() => {
     fetchAlerts();
@@ -107,10 +114,24 @@ const Alerts = () => {
       ) : (
         <div className="space-y-4">
           {alerts.map((alert) => (
-            <AlertCard key={alert.id} alert={alert} />
+            <AlertCard
+              key={alert.id}
+              alert={alert}
+              onShowLocation={() => setMapLocation({
+                lat: alert.lat,
+                lng: alert.lng,
+                address: alert.address,
+                alert_type: alert.entity_type,
+                title: alert.title,
+                driver_name: alert.related_driver,
+                vehicle_plate: alert.related_vehicle,
+                reported_at: alert.created_at,
+              })}
+            />
           ))}
         </div>
       )}
+      <LocationMapModal location={mapLocation} onClose={() => setMapLocation(null)} />
     </div>
   );
 };

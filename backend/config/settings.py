@@ -258,6 +258,14 @@ if TESTING:
     }
 
 
+# Truck road routing (Valhalla). The public FOSSGIS server is free but shared and rate
+# limited; point this at your own Valhalla server for heavy use. Empty turns road routing
+# off and distances fall back to straight-line estimates.
+ROUTING_URL = env('ROUTING_URL', default='https://valhalla1.openstreetmap.de')
+if TESTING:
+    ROUTING_URL = ''  # tests never call the network
+
+
 # Password validation
 # https://docs.djangoproject.com/en/6.0/ref/settings/#auth-password-validators
 

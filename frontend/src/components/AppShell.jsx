@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { Outlet } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import Sidebar from "./Sidebar";
@@ -28,7 +29,10 @@ export default function AppShell() {
         {/* Content Area */}
         <div className="flex-1 p-6">
           <div className="bg-white shadow-card p-8 min-h-[calc(100vh-120px)] rounded-none">
-            <Outlet />
+            {/* Suspense here keeps the sidebar and header mounted while a page chunk loads */}
+            <Suspense fallback={<div className="flex items-center justify-center py-20 text-sm text-gray-400">Loading…</div>}>
+              <Outlet />
+            </Suspense>
           </div>
         </div>
       </div>

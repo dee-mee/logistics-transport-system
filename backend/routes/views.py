@@ -1,11 +1,12 @@
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.views import APIView
 from django_filters.rest_framework import DjangoFilterBackend
 from django.utils import timezone
 from datetime import timedelta
 from .models import Route, RouteStop, RouteOptimization, RouteTemplate
-from . import planning
+from . import planning, road_network
 from .serializers import (
     RouteSerializer, RouteListSerializer, RouteStopSerializer, RouteStopCreateSerializer,
     RouteOptimizationSerializer, RouteOptimizationCreateSerializer, RouteTemplateSerializer,
@@ -192,6 +193,18 @@ class RouteViewSet(viewsets.ModelViewSet):
         planning.apply_order(route, stop_ids)
         return Response(RouteSerializer(Route.objects.get(pk=route.pk)).data)
 
+    @action(detail=True, methods=['get'])
+    def geometry(self, request, pk=None):
+        """The line to draw for the route: along the truck road network when available,
+        otherwise straight lines between the stops."""
+        route = self.get_object()
+        stops = list(route.stops.order_by('sequence_number'))
+        points = [[float(s.lat), float(s.lng)] for s in stops]
+        road = road_network.truck_route(points) if len(points) > 1 else None
+        if road:
+            return Response({'on_roads': True, 'shape': road['shape'], 'km': road['km'], 'minutes': road['minutes']})
+        return Response({'on_roads': False, 'shape': points, 'km': None, 'minutes': None})
+
     @action(detail=True, methods=['post'])
     def optimize(self, request, pk=None):
         """Find a shorter stop order (nearest neighbour + 2-opt, first stop fixed).
@@ -212,14 +225,14 @@ class RouteViewSet(viewsets.ModelViewSet):
             optimization.save()
             return Response(RouteOptimizationSerializer(optimization).data, status=status.HTTP_400_BAD_REQUEST)
 
-        ordered, original_km, optimized_km = planning.optimize_order(stops)
-        savings = original_km - optimized_km
-        optimization.original_distance_km = round(original_km, 2)
-        optimization.optimized_distance_km = round(optimized_km, 2)
+        ordered, original, optimized = planning.optimize_order(stops)
+        savings = original.km - optimized.km
+        optimization.original_distance_km = round(original.km, 2)
+        optimization.optimized_distance_km = round(optimized.km, 2)
         optimization.distance_savings_km = round(savings, 2)
-        optimization.distance_savings_percent = round(savings / original_km * 100, 2) if original_km else 0
-        optimization.original_duration_minutes = round(original_km / planning.AVERAGE_SPEED_KMH * 60)
-        optimization.optimized_duration_minutes = round(optimized_km / planning.AVERAGE_SPEED_KMH * 60)
+        optimization.distance_savings_percent = round(savings / original.km * 100, 2) if original.km else 0
+        optimization.original_duration_minutes = original.minutes
+        optimization.optimized_duration_minutes = optimized.minutes
         optimization.duration_savings_minutes = max(
             optimization.original_duration_minutes - optimization.optimized_duration_minutes, 0
         )
@@ -379,3 +392,29 @@ class RouteTemplateViewSet(viewsets.ModelViewSet):
             return Response(RouteSerializer(route).data)
         
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class RoadRouteView(APIView):
+    """POST {"points": [[lat, lng], ...]} -> the truck route through them on real roads.
+
+    Used by the maps so every route the app draws keeps trucks off restricted roads.
+    Returns on_roads=false (and the points themselves) when no road route is available.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+    MAX_POINTS = 100
+
+    def post(self, request):
+        raw = request.data.get('points')
+        try:
+            points = [(float(lat), float(lng)) for lat, lng in raw]
+        except (TypeError, ValueError):
+            return Response({'error': 'points must be a list of [lat, lng] pairs'}, status=status.HTTP_400_BAD_REQUEST)
+        if not 2 <= len(points) <= self.MAX_POINTS:
+            return Response({'error': f'Send between 2 and {self.MAX_POINTS} points'}, status=status.HTTP_400_BAD_REQUEST)
+        if any(not (-90 <= lat <= 90 and -180 <= lng <= 180) for lat, lng in points):
+            return Response({'error': 'Coordinates out of range'}, status=status.HTTP_400_BAD_REQUEST)
+
+        road = road_network.truck_route(points)
+        if road:
+            return Response({'on_roads': True, 'shape': road['shape'], 'km': road['km'], 'minutes': road['minutes']})
+        return Response({'on_roads': False, 'shape': [list(p) for p in points], 'km': None, 'minutes': None})

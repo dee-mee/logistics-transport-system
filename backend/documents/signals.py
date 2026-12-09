@@ -1,6 +1,7 @@
 from django.db.models.signals import post_save, post_delete
 from django.dispatch import receiver
 from django.utils import timezone
+from django.core.exceptions import ValidationError
 from django.db.models import Q
 from datetime import timedelta
 import logging
@@ -104,83 +105,79 @@ def check_and_send_expiry_notifications():
 
 
 def send_document_expiry_notification(document, expiry_type):
-    """Send notification for document expiry."""
+    """Tell the people who have to act on an expiring or expired document.
+
+    Recipients: whoever the document belongs to (the user, or the drivers of the vehicle)
+    plus the organization's owners, admins and managers. Returns how many people were notified.
+    """
+    from accounts.models import User
+    from fleet.models import Vehicle
+    from organizations.models import Organization, OrganizationUser
+
+    today = timezone.now().date()
+    doc_name = document.get_document_type_display()
+    if document.expiry_date is None:
+        when = "has no expiry date"
+    elif document.expiry_date < today:
+        when = f"expired on {document.expiry_date:%d %b %Y}"
+    else:
+        days = (document.expiry_date - today).days
+        when = "expires today" if days == 0 else f"expires on {document.expiry_date:%d %b %Y} ({days} day{'s' if days != 1 else ''} left)"
+    heading = 'Expired' if expiry_type == 'expired' else 'Expiring Soon'
+
+    owners = []  # users the document belongs to
+    organization = document.organization
+    owner_text = staff_text = None  # what the document is, worded for each audience
     try:
-        # Determine the recipient based on entity type
-        if document.entity_type == 'user':
-            # Send to the user
-            from accounts.models import User
-            try:
-                user = User.objects.get(id=document.entity_id)
-                NotificationService.send_notification(
-                    user=user,
-                    notification_type=Notification.NotificationType.DOCUMENT_EXPIRY,
-                    title=f"Document {'Expiring Soon' if expiry_type == 'expiring_soon' else 'Expired'}",
-                    message=f"Your {document.get_document_type_display()} is {'expiring soon' if expiry_type == 'expiring_soon' else 'expired'}. Please take necessary action.",
-                    related_object_type='Document',
-                    related_object_id=document.id
-                )
-            except User.DoesNotExist:
-                logger.error(f"User not found for document {document.id}")
-        
-        elif document.entity_type == 'vehicle':
-            # Send to assigned driver and organization admin
-            from fleet.models import Vehicle
-            try:
-                vehicle = Vehicle.objects.get(id=document.entity_id)
-                
-                # Notify assigned driver
-                if vehicle.assigned_vehicle:
-                    driver = vehicle.assigned_vehicle
-                    NotificationService.send_notification(
-                        user=driver.user,
-                        notification_type=Notification.NotificationType.DOCUMENT_EXPIRY,
-                        title=f"Vehicle Document {'Expiring Soon' if expiry_type == 'expiring_soon' else 'Expired'}",
-                        message=f"The {document.get_document_type_display()} for vehicle {vehicle.plate_number} is {'expiring soon' if expiry_type == 'expiring_soon' else 'expired'}.",
-                        related_object_type='Document',
-                        related_object_id=document.id
-                    )
-                
-                # Notify organization admin
-                if vehicle.organization:
-                    from accounts.models import User
-                    admins = User.objects.filter(
-                        current_organization=vehicle.organization,
-                        role='admin'
-                    )
-                    for admin in admins:
-                        NotificationService.send_notification(
-                            user=admin,
-                            notification_type=Notification.NotificationType.DOCUMENT_EXPIRY,
-                            title=f"Vehicle Document {'Expiring Soon' if expiry_type == 'expiring_soon' else 'Expired'}",
-                            message=f"The {document.get_document_type_display()} for vehicle {vehicle.plate_number} is {'expiring soon' if expiry_type == 'expiring_soon' else 'expired'}.",
-                            related_object_type='Document',
-                            related_object_id=document.id
-                        )
-            except Vehicle.DoesNotExist:
-                logger.error(f"Vehicle not found for document {document.id}")
-        
-        elif document.entity_type == 'organization':
-            # Send to organization admins
-            from organizations.models import Organization
-            try:
-                organization = Organization.objects.get(id=document.entity_id)
-                from accounts.models import User
-                admins = User.objects.filter(
-                    current_organization=organization,
-                    role='admin'
-                )
-                for admin in admins:
-                    NotificationService.send_notification(
-                        user=admin,
-                        notification_type=Notification.NotificationType.DOCUMENT_EXPIRY,
-                        title=f"Organization Document {'Expiring Soon' if expiry_type == 'expiring_soon' else 'Expired'}",
-                        message=f"The {document.get_document_type_display()} for {organization.name} is {'expiring soon' if expiry_type == 'expiring_soon' else 'expired'}.",
-                        related_object_type='Document',
-                        related_object_id=document.id
-                    )
-            except Organization.DoesNotExist:
-                logger.error(f"Organization not found for document {document.id}")
-    
-    except Exception as e:
-        logger.error(f"Failed to send document expiry notification: {e}")
+        if document.entity_type == Document.EntityType.USER:
+            user = User.objects.filter(id=document.entity_id).first()
+            if user:
+                owners.append(user)
+                owner_text = f"Your {doc_name}"
+                staff_text = f"{user.get_full_name() or user.username}'s {doc_name}"
+                organization = organization or user.current_organization
+        elif document.entity_type == Document.EntityType.VEHICLE:
+            vehicle = Vehicle.objects.filter(id=document.entity_id).first()
+            if vehicle:
+                owners.extend(d.user for d in vehicle.drivers.select_related('user') if d.user_id)
+                owner_text = staff_text = f"The {doc_name} for vehicle {vehicle.plate_number}"
+                organization = organization or vehicle.organization
+        elif document.entity_type == Document.EntityType.ORGANIZATION:
+            org = Organization.objects.filter(id=document.entity_id).first()
+            if org:
+                owner_text = staff_text = f"The {doc_name} for {org.name}"
+                organization = organization or org
+    except (ValueError, TypeError, ValidationError):  # malformed entity_id
+        pass
+
+    if staff_text is None:
+        logger.error(f"Could not find what document {document.id} belongs to ({document.entity_type} {document.entity_id})")
+        return 0
+
+    recipients = {u.id: u for u in owners}
+    if organization is not None:
+        staff = OrganizationUser.objects.filter(
+            organization=organization, is_active=True,
+            role__in=[OrganizationUser.Role.OWNER, OrganizationUser.Role.ADMIN, OrganizationUser.Role.MANAGER],
+        ).select_related('user')
+        for member in staff:
+            recipients.setdefault(member.user_id, member.user)
+
+    sent = 0
+    owner_ids = {u.id for u in owners}
+    for user in recipients.values():
+        text = owner_text if user.id in owner_ids else staff_text
+        message = f"{text} {when}. Please renew it and upload the new copy."
+        try:
+            NotificationService.send_notification(
+                user=user,
+                notification_type=Notification.NotificationType.DOCUMENT_EXPIRY,
+                title=f"Document {heading}",
+                message=message,
+                related_object_type='Document',
+                related_object_id=document.id,
+            )
+            sent += 1
+        except Exception as e:
+            logger.error(f"Failed to send expiry notification for document {document.id} to user {user.id}: {e}")
+    return sent

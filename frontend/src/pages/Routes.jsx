@@ -8,6 +8,7 @@ import StatusBadge from "../components/StatusBadge";
 import LocationPicker from "../components/LocationPicker";
 import { useAuth } from "../context/AuthContext";
 import { apiError, canDispatch, roleOf } from "../utils/role";
+import { fetchTruckRoute } from "../utils/routing";
 
 const STOP_TYPES = ["delivery", "pickup", "warehouse", "fuel", "rest", "custom"];
 const STOP_COLORS = { pickup: "#D97706", delivery: "#0F766E", warehouse: "#1E3A8A", fuel: "#6B7280", rest: "#6B7280", custom: "#6B7280" };
@@ -183,6 +184,16 @@ function RouteDetail({ routeId, onChanged }) {
 
   const stops = useMemo(() => [...(route?.stops || [])].sort((a, b) => a.sequence_number - b.sequence_number), [route]);
   const points = stops.map((s) => [Number(s.lat), Number(s.lng)]);
+  const pointsKey = JSON.stringify(points);
+
+  // Draw the route along the truck road network; straight lines until (or unless) it arrives
+  const [roadShape, setRoadShape] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    setRoadShape(null);
+    if (points.length > 1) fetchTruckRoute(points).then((shape) => !cancelled && setRoadShape(shape));
+    return () => { cancelled = true; };
+  }, [pointsKey]);
 
   if (!route) return <div className="p-8 text-sm text-ink-700/50">Loading route…</div>;
 
@@ -231,7 +242,14 @@ function RouteDetail({ routeId, onChanged }) {
       <div className="h-80 rounded-xl overflow-hidden border border-line">
         <MapContainer center={points[0] || [-1.286389, 36.817223]} zoom={11} className="h-full w-full">
           <TileLayer attribution='&copy; OpenStreetMap contributors' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-          {points.length > 1 && <Polyline positions={points} pathOptions={{ color: "#1e3a8a", weight: 4, opacity: 0.7 }} />}
+          {points.length > 1 && (
+            <Polyline
+              positions={roadShape || points}
+              pathOptions={roadShape
+                ? { color: "#1e3a8a", weight: 4, opacity: 0.75 }
+                : { color: "#1e3a8a", weight: 3, opacity: 0.5, dashArray: "6 8" }}
+            />
+          )}
           {stops.map((s, i) => (
             <Marker key={s.id} position={[Number(s.lat), Number(s.lng)]} icon={stopIcon(i + 1, s.stop_type)}>
               <Popup><strong>{i + 1}. {s.name}</strong><br />{s.address}</Popup>
@@ -240,6 +258,13 @@ function RouteDetail({ routeId, onChanged }) {
           <FitBounds points={points} />
         </MapContainer>
       </div>
+      {points.length > 1 && (
+        <p className="text-xs text-ink-700/60 -mt-2">
+          {roadShape
+            ? "Route follows truck-legal roads (avoids the Nairobi Expressway)."
+            : "Dashed line: straight-line view while road routing is loading or unavailable."}
+        </p>
+      )}
 
       {error && <p className="text-sm text-rust">{error}</p>}
 

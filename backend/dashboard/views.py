@@ -784,7 +784,7 @@ class DashboardMetricsViewSet(viewsets.ViewSet):
         gps_alerts = GPSAlert.objects.filter(
             organization=organization,
             status=GPSAlert.Status.ACTIVE
-        ).select_related('vehicle', 'driver')
+        ).select_related('vehicle', 'driver__user')
         
         # Get upcoming maintenance
         from fleet.models import MaintenanceRecord
@@ -821,7 +821,10 @@ class DashboardMetricsViewSet(viewsets.ViewSet):
                 'created_at': alert.created_at.isoformat(),
                 'entity_type': alert.alert_type,
                 'related_vehicle': alert.vehicle.plate_number if alert.vehicle else None,
-                'related_driver': alert.driver.user.get_full_name() if alert.driver else None
+                'related_driver': alert.driver.user.get_full_name() if alert.driver else None,
+                'lat': float(alert.lat) if alert.lat is not None else None,
+                'lng': float(alert.lng) if alert.lng is not None else None,
+                'address': alert.address or '',
             })
         
         # Maintenance alerts
@@ -838,9 +841,10 @@ class DashboardMetricsViewSet(viewsets.ViewSet):
                 'related_driver': None
             })
         
-        # Sort by severity and date
-        severity_order = {'critical': 0, 'high': 1, 'medium': 2, 'low': 3}
-        alerts.sort(key=lambda x: (severity_order.get(x['severity'], 4), x['created_at']), reverse=True)
+        # Most severe first (SOS alerts are 'urgent'), newest first within a severity
+        severity_order = {'urgent': 0, 'critical': 0, 'high': 1, 'medium': 2, 'low': 3}
+        alerts.sort(key=lambda x: x['created_at'], reverse=True)
+        alerts.sort(key=lambda x: severity_order.get(x['severity'], 4))
         
         return Response(alerts[:20])
     

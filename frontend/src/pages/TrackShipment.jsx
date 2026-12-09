@@ -4,6 +4,7 @@ import { MapContainer, TileLayer, CircleMarker, Polyline, Tooltip } from "react-
 import "leaflet/dist/leaflet.css";
 import { Truck, Search, CheckCircle2, Circle, PackageX } from "lucide-react";
 import client from "../api/client";
+import { formatDuration, formatEta } from "../utils/role";
 
 const STEPS = [
   { key: "pending", label: "Order received" },
@@ -90,6 +91,20 @@ export default function TrackShipment() {
                 <div><p className="text-ink-700/50 text-xs">From</p><p className="text-ink">{data.pickup_address}</p></div>
                 <div><p className="text-ink-700/50 text-xs">To</p><p className="text-ink">{data.dropoff_address}</p></div>
               </div>
+              {data.eta && (
+                <div className="mt-4 rounded-lg bg-teal-light/60 border border-teal/20 px-4 py-3">
+                  <p className="text-xs text-ink-700/60 uppercase tracking-wide">Estimated arrival</p>
+                  <p className="text-lg font-semibold text-ink">
+                    {formatEta(data.eta.eta)}
+                    <span className="text-sm font-normal text-ink-700/70"> · {formatDuration(data.eta.remaining_minutes)} away, about {data.eta.remaining_km} km</span>
+                  </p>
+                  {data.eta.stale && (
+                    <p className="text-xs text-amber mt-1">
+                      Based on the driver's last update at {new Date(data.eta.location_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}, so it may change.
+                    </p>
+                  )}
+                </div>
+              )}
               {data.status === "delivered" && data.delivered_at && (
                 <p className="mt-4 text-sm text-teal">
                   Delivered {new Date(data.delivered_at).toLocaleString()}{data.recipient_name && <> · received by {data.recipient_name}</>}

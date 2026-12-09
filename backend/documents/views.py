@@ -274,22 +274,25 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        # Create reminder log
+        from .signals import send_document_expiry_notification
+        expiry_type = 'expired' if document.expiry_date < timezone.now().date() else 'expiring_soon'
+        sent = send_document_expiry_notification(document, expiry_type)
+        if not sent:
+            return Response(
+                {'error': 'Nobody could be notified about this document (no owner or admins found).'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
         DocumentVerificationLog.objects.create(
             document=document,
             action=DocumentVerificationLog.Action.REMINDER_SENT,
             performed_by=request.user,
-            notes=f'Reminder sent for document expiring on {document.expiry_date}'
+            notes=f'Reminder sent to {sent} {"person" if sent == 1 else "people"} for document expiring on {document.expiry_date}'
         )
-        
         document.last_reminder_sent = timezone.now()
-        document.save()
-        
-        # Here you would integrate with your notification system
-        # For now, we'll just log it
-        logger.info(f"Reminder sent for document {document.id} expiring on {document.expiry_date}")
-        
-        return Response({'message': 'Reminder sent successfully'})
+        document.save(update_fields=['last_reminder_sent'])
+
+        return Response({'message': f'Reminder sent to {sent} {"person" if sent == 1 else "people"}', 'notified': sent})
     
     @action(detail=False, methods=['post'])
     def bulk_upload(self, request):

@@ -56,6 +56,11 @@ class ShipmentViewSet(viewsets.ModelViewSet):
     queryset = Shipment.objects.all()
     # Drivers may start their own shipment (object permissions limit them to it)
     action_access = {'start_tracking': RolePermission.AccessLevel.VIEW}
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context['include_eta'] = self.action == 'retrieve'
+        return context
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ["status", "priority", "customer", "driver", "vehicle"]
     search_fields = ["tracking_code", "pickup_address", "dropoff_address", "customer__contact_name", "customer__company_name"]

@@ -83,11 +83,26 @@ class ShipmentStatusEventViewSet(viewsets.ModelViewSet):
                     lng=lng
                 )
             else:
-                # Create a standalone location event without shipment
-                # We'll need to handle this differently since shipment is required
-                # For now, return success without creating an event
+                # No shipment to attach a status event to: keep the position as a vehicle ping
+                # so it still shows on the live map and in the vehicle's history.
+                vehicle = driver_profile.assigned_vehicle
+                if vehicle is None:
+                    return Response(
+                        {'error': 'No active shipment or assigned vehicle to record this location against.'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+                ping = VehicleLocationPing.objects.create(
+                    organization=request.user.current_organization,
+                    vehicle=vehicle,
+                    driver=driver_profile,
+                    lat=lat,
+                    lng=lng,
+                    address=str(address)[:255],
+                    status_update='available',
+                )
                 return Response({
-                    'message': 'Location recorded',
+                    'message': 'Location recorded successfully',
+                    'location_id': ping.id,
                     'lat': lat,
                     'lng': lng,
                     'address': address

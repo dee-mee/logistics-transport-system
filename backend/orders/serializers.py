@@ -14,6 +14,7 @@ class PublicShipmentSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     events = serializers.SerializerMethodField()
     current_location = serializers.SerializerMethodField()
+    eta = serializers.SerializerMethodField()
 
     class Meta:
         model = Shipment
@@ -21,8 +22,12 @@ class PublicShipmentSerializer(serializers.ModelSerializer):
             "tracking_code", "status", "status_display", "priority",
             "pickup_address", "dropoff_address", "pickup_lat", "pickup_lng", "dropoff_lat", "dropoff_lng",
             "pickup_window_start", "pickup_window_end", "delivered_at", "recipient_name",
-            "created_at", "updated_at", "events", "current_location",
+            "created_at", "updated_at", "events", "current_location", "eta",
         ]
+
+    def get_eta(self, obj):
+        from .eta import shipment_eta
+        return shipment_eta(obj)
 
     def get_events(self, obj):
         return [
@@ -51,6 +56,8 @@ class PublicShipmentSerializer(serializers.ModelSerializer):
 
 class ShipmentSerializer(serializers.ModelSerializer):
     customer_name = serializers.SerializerMethodField()
+    # Only filled in when one shipment is fetched (context['include_eta']): it needs a road route
+    eta = serializers.SerializerMethodField()
     driver_name = serializers.SerializerMethodField()
     driver_details = serializers.SerializerMethodField()
     vehicle_plate = serializers.CharField(source="vehicle.plate_number", read_only=True)
@@ -63,6 +70,12 @@ class ShipmentSerializer(serializers.ModelSerializer):
             "delivered_at", "recipient_name", "pod_signature", "pod_photo",
             "delivery_notes", "failure_reason",
         ]
+
+    def get_eta(self, obj):
+        if not self.context.get('include_eta'):
+            return None
+        from .eta import shipment_eta
+        return shipment_eta(obj)
 
     def get_customer_name(self, obj):
         try:

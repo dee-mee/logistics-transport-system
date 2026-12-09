@@ -1,11 +1,13 @@
 import { useState, useEffect } from 'react';
 import { Bell, Check, Clock, AlertCircle, CheckCircle, Info, Trash2, Filter } from 'lucide-react';
 import client from '../api/client';
+import LocationMapModal, { LocationLink } from '../components/LocationMapModal';
 
 function Notifications() {
   const [notifications, setNotifications] = useState([]);
   const [filter, setFilter] = useState('all');
   const [loading, setLoading] = useState(true);
+  const [mapLocation, setMapLocation] = useState(null);
 
   useEffect(() => {
     loadNotifications();
@@ -177,7 +179,17 @@ function Notifications() {
                     </div>
                   </td>
                   <td className="px-5 py-3 font-medium text-gray-900">{notification.title}</td>
-                  <td className="px-5 py-3 text-gray-600">{notification.message}</td>
+                  <td className="px-5 py-3 text-gray-600">
+                    {notification.message}
+                    {notification.location && (
+                      <div className="mt-1">
+                        <LocationLink
+                          {...notification.location}
+                          onClick={() => setMapLocation({ ...notification.location, title: notification.title })}
+                        />
+                      </div>
+                    )}
+                  </td>
                   <td className="px-5 py-3 text-gray-500 text-xs">
                     {new Date(notification.created_at).toLocaleString()}
                   </td>
@@ -216,6 +228,7 @@ function Notifications() {
           </table>
         )}
       </div>
+      <LocationMapModal location={mapLocation} onClose={() => setMapLocation(null)} />
     </div>
   );
 }
