@@ -13,6 +13,15 @@ const cache = new Map();
  * (callers draw straight lines in that case).
  */
 export async function fetchTruckRoute(points) {
+  const info = await fetchTruckRouteInfo(points);
+  return info ? info.shape : null;
+}
+
+/**
+ * Same, with the road distance, driving time and turn-by-turn steps:
+ * { shape, km, minutes, steps: [{ instruction, type, km, street, at }] }, or null.
+ */
+export async function fetchTruckRouteInfo(points) {
   if (!points || points.length < 2) return null;
   const clean = points.map(([lat, lng]) => [Number(Number(lat).toFixed(6)), Number(Number(lng).toFixed(6))]);
   const key = JSON.stringify(clean);
@@ -20,7 +29,7 @@ export async function fetchTruckRoute(points) {
 
   const request = client
     .post("/routes/road-route/", { points: clean })
-    .then((res) => (res.data?.on_roads ? res.data.shape : null))
+    .then((res) => (res.data?.on_roads ? { shape: res.data.shape, km: res.data.km, minutes: res.data.minutes, steps: res.data.steps || [] } : null))
     .catch(() => null);
 
   cache.set(key, request);

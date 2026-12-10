@@ -16,12 +16,33 @@ from routes import planning, road_network
 STALE_AFTER = timedelta(minutes=45)
 
 
-def shipment_eta(shipment):
-    """{'eta', 'remaining_km', 'remaining_minutes', 'on_roads', 'location_at', 'stale'} or None."""
+def heading_to(shipment):
+    """Where the truck is driving for this shipment: 'pickup', 'dropoff', or None.
+
+    'pickup' only once the driver has started the trip, so a driver who is assigned but
+    not yet on duty for it isn't tracked by the customer.
+    """
+    from dispatch.models import Trip
     from orders.models import Shipment
+
+    if not shipment.vehicle_id:
+        return None
+    if shipment.status == Shipment.Status.IN_TRANSIT:
+        return 'dropoff'
+    if shipment.status == Shipment.Status.ASSIGNED and Trip.objects.filter(
+        stops__shipment=shipment, status=Trip.Status.IN_PROGRESS,
+    ).exists():
+        return 'pickup'
+    return None
+
+
+def shipment_eta(shipment):
+    """{'eta', 'heading_to', 'remaining_km', 'remaining_minutes', 'on_roads', 'location_at', 'stale'} or None."""
     from tracking.models import VehicleLocationPing
 
-    if shipment.status != Shipment.Status.IN_TRANSIT or shipment.dropoff_lat is None or not shipment.vehicle_id:
+    target = heading_to(shipment)
+    lat, lng = (shipment.pickup_lat, shipment.pickup_lng) if target == 'pickup' else (shipment.dropoff_lat, shipment.dropoff_lng)
+    if target is None or lat is None:
         return None
     ping = (
         VehicleLocationPing.objects.filter(vehicle_id=shipment.vehicle_id, lat__isnull=False, lng__isnull=False)
@@ -31,7 +52,7 @@ def shipment_eta(shipment):
         return None
 
     here = (float(ping.lat), float(ping.lng))
-    there = (float(shipment.dropoff_lat), float(shipment.dropoff_lng))
+    there = (float(lat), float(lng))
     route = road_network.truck_route([here, there])
     if route:
         km, minutes, on_roads = route['km'], route['minutes'], True
@@ -43,6 +64,7 @@ def shipment_eta(shipment):
     eta = max(ping.recorded_at + timedelta(minutes=minutes), now)
     return {
         'eta': eta.isoformat(),
+        'heading_to': target,
         'remaining_km': round(km, 1),
         'remaining_minutes': max(round((eta - now).total_seconds() / 60), 0),
         'on_roads': on_roads,

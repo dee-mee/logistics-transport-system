@@ -109,3 +109,56 @@ body {
 .dark .recharts-cartesian-axis-tick-value, .dark .recharts-legend-item-text { fill: #A8B4C6; color: #A8B4C6; }
 .dark .recharts-cartesian-grid line { stroke: #23324D; }
 .dark .recharts-default-tooltip { background-color: #111C2E !important; border-color: #23324D !important; }
+
+/* ---- Phone screens (map + bottom sheet) ---- */
+.map-soft .leaflet-container { background: #eceef1; }
+.dark .map-soft .leaflet-container { background: #1b1f27; }
+/* OpenStreetMap tiles toned down to a quiet grey so the route and pins stand out (no API key needed) */
+.map-soft .leaflet-tile-pane { filter: grayscale(1) contrast(0.88) brightness(1.06); }
+.dark .map-soft .leaflet-tile-pane { filter: grayscale(1) invert(1) contrast(0.85) brightness(0.9); }
+.route-in { animation: route-in 500ms ease-out both; }
+@keyframes route-in { from { opacity: 0; } }
+/* the driver's arrow glides between GPS fixes instead of jumping (not while zooming) */
+.leaflet-marker-icon.glide { transition: transform 1s linear; }
+.leaflet-zoom-anim .leaflet-marker-icon.glide { transition: none; }
+.map-vehicle {
+  width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
+  transform: rotate(var(--heading, 0deg)); transition: transform 700ms ease-out;
+  filter: drop-shadow(0 3px 4px rgba(0,0,0,.35));
+}
+.sheet-enter { animation: sheet-in 520ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+@keyframes sheet-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
+.fade-swap { animation: fade-swap 320ms ease-out both; }
+@keyframes fade-swap { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.animate-searching { animation: searching 1.5s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+@keyframes searching { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+.overlay-in { animation: overlay-in 220ms ease-out both; }
+@keyframes overlay-in { from { opacity: 0; } to { opacity: 1; } }
+.drawer-in { animation: drawer-in 360ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+@keyframes drawer-in { from { transform: translateX(-100%); } to { transform: none; } }
+.rise-in { animation: rise-in 420ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+@keyframes rise-in { from { transform: translateY(100%); } to { transform: none; } }
+.map-pin-truck {
+  width: 40px; height: 40px; border-radius: 9999px; background: #111;
+  display: flex; align-items: center; justify-content: center;
+  border: 3px solid #fff; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.35);
+}
+.map-pin-pickup {
+  width: 20px; height: 20px; border-radius: 9999px; background: #fff;
+  border: 6px solid #111; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.35);
+}
+.map-pin-dropoff {
+  width: 20px; height: 20px; border-radius: 3px; background: #fff;
+  border: 6px solid #111; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.35);
+}
+.map-pin-me {
+  width: 22px; height: 22px; border-radius: 9999px; background: rgba(37, 99, 235, 0.2);
+  display: flex; align-items: center; justify-content: center;
+  animation: me-pulse 2s ease-out infinite;
+}
+.map-pin-me span { width: 14px; height: 14px; border-radius: 9999px; background: #2563eb; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+@keyframes me-pulse { 0% { box-shadow: 0 0 0 0 rgba(37,99,235,.35); } 100% { box-shadow: 0 0 0 16px rgba(37,99,235,0); } }
+@media (prefers-reduced-motion: reduce) {
+  .map-pin-me, .route-in, .sheet-enter, .fade-swap, .animate-searching, .overlay-in, .drawer-in, .rise-in { animation: none; }
+  .leaflet-marker-icon.glide, .map-vehicle { transition: none; }
+}

@@ -202,7 +202,8 @@ class RouteViewSet(viewsets.ModelViewSet):
         points = [[float(s.lat), float(s.lng)] for s in stops]
         road = road_network.truck_route(points) if len(points) > 1 else None
         if road:
-            return Response({'on_roads': True, 'shape': road['shape'], 'km': road['km'], 'minutes': road['minutes']})
+            return Response({'on_roads': True, 'shape': road['shape'], 'km': road['km'], 'minutes': road['minutes'],
+                             'steps': road.get('steps', [])})
         return Response({'on_roads': False, 'shape': points, 'km': None, 'minutes': None})
 
     @action(detail=True, methods=['post'])
@@ -416,5 +417,6 @@ class RoadRouteView(APIView):
 
         road = road_network.truck_route(points)
         if road:
-            return Response({'on_roads': True, 'shape': road['shape'], 'km': road['km'], 'minutes': road['minutes']})
+            return Response({'on_roads': True, 'shape': road['shape'], 'km': road['km'], 'minutes': road['minutes'],
+                             'steps': road.get('steps', [])})
         return Response({'on_roads': False, 'shape': [list(p) for p in points], 'km': None, 'minutes': None})

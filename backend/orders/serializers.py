@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from permissions.permissions import get_org_role
 from .models import Customer, PriceList, Shipment, ShipmentMessage
 
 
@@ -42,7 +43,8 @@ class PublicShipmentSerializer(serializers.ModelSerializer):
         ]
 
     def get_current_location(self, obj):
-        if obj.status != Shipment.Status.IN_TRANSIT or not obj.vehicle_id:
+        from .eta import heading_to
+        if heading_to(obj) is None:
             return None
         from tracking.models import VehicleLocationPing
         ping = (
@@ -104,10 +106,24 @@ class ShipmentSerializer(serializers.ModelSerializer):
     
     def get_driver_details(self, obj):
         try:
-            if obj.driver:
-                from fleet.serializers import DriverListSerializer
-                return DriverListSerializer(obj.driver).data
-            return None
+            if not obj.driver:
+                return None
+            from fleet.serializers import DriverListSerializer
+            data = DriverListSerializer(obj.driver).data
+            request = self.context.get('request')
+            if request and get_org_role(request.user) == 'customer':
+                # A customer needs to recognise and reach their driver, not their licence or next of kin
+                from django.db.models import Avg
+                rating = Shipment.objects.filter(driver=obj.driver, rating__isnull=False).aggregate(r=Avg('rating'))['r']
+                return {
+                    'user_first_name': data.get('user_first_name'),
+                    'user_name': data.get('user_name'),
+                    'user_phone': data.get('user_phone'),
+                    'vehicle_plate': obj.vehicle.plate_number if obj.vehicle_id else data.get('assigned_vehicle_plate'),
+                    'vehicle_type': obj.vehicle.vehicle_type if obj.vehicle_id else None,
+                    'rating': round(rating, 1) if rating else None,
+                }
+            return data
         except Exception:
             return None
 

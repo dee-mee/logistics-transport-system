@@ -121,6 +121,16 @@ def _route_chunk(points):
             'km': leg['summary']['length'],
             'minutes': leg['summary']['time'] / 60,
             'shape': decode_polyline(leg['shape']),
+            'steps': [
+                {
+                    'instruction': m.get('instruction', ''),
+                    'type': m.get('type'),
+                    'km': m.get('length', 0),
+                    'street': (m.get('street_names') or [''])[0],
+                    'at': m.get('begin_shape_index', 0),
+                }
+                for m in leg.get('maneuvers', [])
+            ],
         }
         for leg in legs
     ]
@@ -129,13 +139,14 @@ def _route_chunk(points):
 def truck_route(points):
     """Road route through the given [(lat, lng), ...] in order.
 
-    Returns {'km', 'minutes', 'legs': [{'km', 'minutes'}], 'shape': [[lat, lng], ...]}
-    with one leg per consecutive pair of points, or None.
+    Returns {'km', 'minutes', 'legs': [{'km', 'minutes'}], 'shape': [[lat, lng], ...],
+    'steps': [{'instruction', 'type', 'km', 'street', 'at'}]} with one leg per consecutive
+    pair of points, or None. A step's 'at' is the index in 'shape' where the turn is.
     """
     points = _clean(points)
     if len(points) < 2 or not _base_url():
         return None
-    key = _cache_key('route', points)
+    key = _cache_key('route2', points)
     cached = cache.get(key)
     if cached is not None:
         return cached
@@ -151,14 +162,17 @@ def truck_route(points):
         legs.extend(chunk_legs)
         start += len(chunk) - 1
 
-    shape = []
+    shape, steps = [], []
     for leg in legs:
+        offset = max(len(shape) - 1, 0)  # legs share their joining point
+        steps.extend({**step, 'at': step['at'] + offset} for step in leg.get('steps', []))
         shape.extend(leg['shape'] if not shape else leg['shape'][1:])
     result = {
         'km': round(sum(leg['km'] for leg in legs), 2),
         'minutes': round(sum(leg['minutes'] for leg in legs)),
         'legs': [{'km': round(leg['km'], 2), 'minutes': round(leg['minutes'])} for leg in legs],
         'shape': shape,
+        'steps': steps,
     }
     cache.set(key, result, CACHE_SECONDS)
     return result

@@ -239,3 +239,46 @@ class RatingAndChatTests(APITestCase):
         other_driver = make_driver(self.org)
         r = client_for(other_driver.user).get(f'/api/orders/shipments/{self.shipment.id}/messages/')
         self.assertEqual(r.status_code, 404)
+
+
+class CustomerPhoneScreenTests(APITestCase):
+    """The customer's phone screen: the truck appears once the driver starts the trip."""
+
+    def setUp(self):
+        from dispatch.models import Trip, TripStop
+        self.org = make_org()
+        self.customer_user = make_user(self.org, 'customer')
+        customer = Customer.objects.create(organization=self.org, user=self.customer_user, contact_name='Jane', contact_phone='0712345678')
+        self.driver = make_driver(self.org, vehicle=make_vehicle(self.org))
+        self.shipment = make_shipment(
+            self.org, customer=customer, driver=self.driver, vehicle=self.driver.assigned_vehicle,
+            status=Shipment.Status.ASSIGNED, pickup_lat=Decimal('-1.300000'), pickup_lng=Decimal('36.800000'),
+            dropoff_lat=Decimal('-1.100000'), dropoff_lng=Decimal('37.000000'),
+        )
+        self.trip = Trip.objects.create(organization=self.org, vehicle=self.driver.assigned_vehicle, driver=self.driver, status=Trip.Status.PLANNED)
+        TripStop.objects.create(trip=self.trip, shipment=self.shipment, stop_type='pickup', sequence=1)
+        VehicleLocationPing.objects.create(organization=self.org, vehicle=self.driver.assigned_vehicle, lat=Decimal('-1.250000'), lng=Decimal('36.850000'))
+
+    def test_truck_hidden_until_trip_starts_then_heads_to_pickup(self):
+        from dispatch.models import Trip
+        from orders.eta import heading_to
+        self.assertIsNone(heading_to(self.shipment))
+        public = self.client.get(f'/api/tracking/track/{self.shipment.tracking_code}/').data
+        self.assertIsNone(public['current_location'])
+
+        Trip.objects.filter(pk=self.trip.pk).update(status=Trip.Status.IN_PROGRESS)
+        self.assertEqual(heading_to(self.shipment), 'pickup')
+        public = self.client.get(f'/api/tracking/track/{self.shipment.tracking_code}/').data
+        self.assertIsNotNone(public['current_location'])
+        self.assertEqual(public['eta']['heading_to'], 'pickup')
+
+        Shipment.objects.filter(pk=self.shipment.pk).update(status=Shipment.Status.IN_TRANSIT)
+        self.shipment.refresh_from_db()
+        self.assertEqual(heading_to(self.shipment), 'dropoff')
+
+    def test_customer_sees_only_what_identifies_the_driver(self):
+        data = client_for(self.customer_user).get(f'/api/orders/shipments/{self.shipment.id}/').data['driver_details']
+        self.assertEqual(set(data), {'user_first_name', 'user_name', 'user_phone', 'vehicle_plate', 'vehicle_type', 'rating'})
+        self.assertEqual(data['vehicle_plate'], self.driver.assigned_vehicle.plate_number)
+        staff = client_for(make_user(self.org, 'dispatcher')).get(f'/api/orders/shipments/{self.shipment.id}/').data['driver_details']
+        self.assertIn('license_number', staff)

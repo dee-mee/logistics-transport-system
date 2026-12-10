@@ -72,8 +72,9 @@ def publish_location(ping):
 
     if ping.trip_id:
         from orders.models import Shipment
-        shipment = Shipment.objects.filter(id=ping.trip_id, status=Shipment.Status.IN_TRANSIT).first()
-        if shipment:
+        from orders.eta import heading_to
+        shipment = Shipment.objects.filter(id=ping.trip_id).first()
+        if shipment and heading_to(shipment):
             publish(groups.tracking(shipment.tracking_code), 'shipment.location', {
                 'current_location': {'lat': float(ping.lat), 'lng': float(ping.lng), 'recorded_at': ping.recorded_at.isoformat()},
                 'eta': cached_eta(shipment),

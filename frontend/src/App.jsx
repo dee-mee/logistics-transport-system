@@ -29,6 +29,7 @@ const pageImporters = {
   Revenue: () => import("./pages/Revenue"),
   Documents: () => import("./pages/Documents"),
   DriverHome: () => import("./pages/DriverHome"),
+  CustomerHome: () => import("./pages/CustomerHome"),
 };
 
 const Dashboard = lazy(pageImporters.Dashboard);
@@ -49,6 +50,7 @@ const Reports = lazy(pageImporters.Reports);
 const Revenue = lazy(pageImporters.Revenue);
 const Documents = lazy(pageImporters.Documents);
 const DriverHome = lazy(pageImporters.DriverHome);
+const CustomerHome = lazy(pageImporters.CustomerHome);
 const TrackShipment = lazy(() => import("./pages/TrackShipment"));
 
 // Once signed in, warm up every page chunk while the browser is idle so switching tabs never waits on a download.
@@ -86,6 +88,10 @@ function DriverAware({ children }) {
   if (roleOf(user) === "driver" && (isNativeApp() || small) && !wantsFull) {
     return <Navigate to="/driver" replace />;
   }
+  // Customers on a phone get the map-and-panel booking screen
+  if (roleOf(user) === "customer" && small && !wantsFull) {
+    return <Navigate to="/home" replace />;
+  }
   return children;
 }
 
@@ -107,6 +113,14 @@ function AppRoutes() {
           element={
             <PrivateRoute>
               <DriverHome />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/home"
+          element={
+            <PrivateRoute>
+              <CustomerHome />
             </PrivateRoute>
           }
         />

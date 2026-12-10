@@ -1,38 +1,24 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { MapPin, Siren, Radio, Gauge } from "lucide-react";
 import client from "../api/client";
 import { apiError, currentPosition, formatAccuracy, locationErrorMessage, ROUGH_ACCURACY_M } from "../utils/role";
-
-const ROUGH_HINT = "That's an estimate from your network, not GPS. For your real position use a phone with Location on (or the driver app); some browsers, like Brave on a computer, can only guess the nearest city.";
+import { ROUGH_HINT, useLocationSharing } from "../native/useLocationSharing";
 
 function sentMessage(accuracy) {
   if (accuracy == null) return "Location sent.";
   if (accuracy > ROUGH_ACCURACY_M) return `Location sent, but only approximately (${formatAccuracy(accuracy)}). ${ROUGH_HINT}`;
   return `Location sent (${formatAccuracy(accuracy)}).`;
 }
-import { startLocationSharing } from "../native/locationTracker";
-
-const SHARE_KEY = "wb_share_location";
-
-function readShare() {
-  try {
-    return localStorage.getItem(SHARE_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
 
 // Driver controls: one-off location report (with optional odometer), live location
 // sharing (every ~15 s while moving, 2 min while parked), and the SOS button.
 export default function DriverToolbar({ onReported }) {
-  const [sharing, setSharing] = useState(readShare);
-  const [lastShared, setLastShared] = useState(null);
+  const { sharing, setSharing, lastShared, notice } = useLocationSharing();
   const [busy, setBusy] = useState(false);
   const [odometer, setOdometer] = useState("");
   const [showOdo, setShowOdo] = useState(false);
   const [sos, setSos] = useState("idle"); // idle | confirm | sending | sent
   const [message, setMessage] = useState("");
-  const stopSharing = useRef(null);
 
   async function report(extra = {}, quiet = false) {
     const pos = await currentPosition();
@@ -42,7 +28,6 @@ export default function DriverToolbar({ onReported }) {
     }
     try {
       await client.post("/tracking/location-pings/report_location/", { ...pos, ...extra, address: "Driver reported location" });
-      setLastShared(new Date());
       if (!quiet) setMessage(sentMessage(pos.accuracy_m));
       onReported?.();
       return true;
@@ -52,31 +37,10 @@ export default function DriverToolbar({ onReported }) {
     }
   }
 
+  // live-sharing problems (permission, rough position) show in the same message line
   useEffect(() => {
-    try {
-      localStorage.setItem(SHARE_KEY, sharing ? "1" : "0");
-    } catch {
-      /* storage unavailable: sharing just won't be remembered */
-    }
-    if (!sharing) return;
-    let cancelled = false;
-    startLocationSharing({
-      // dispatch sees it live; no need to reload this page each time
-      onSent: (at, accuracy) => {
-        setLastShared(at);
-        setMessage(accuracy > ROUGH_ACCURACY_M ? `Sharing, but your position is approximate (${formatAccuracy(accuracy)}). ${ROUGH_HINT}` : "");
-      },
-      onError: (err) => setMessage(err?.message || "Location sharing hit a problem."),
-    }).then((stop) => {
-      if (cancelled) stop();
-      else stopSharing.current = stop;
-    });
-    return () => {
-      cancelled = true;
-      stopSharing.current?.();
-      stopSharing.current = null;
-    };
-  }, [sharing]);
+    if (notice) setMessage(notice);
+  }, [notice]);
 
   async function manualReport(e) {
     e?.preventDefault();
