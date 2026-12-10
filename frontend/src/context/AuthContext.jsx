@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import client from "../api/client";
+import { closeLiveSocket } from "../realtime/socket";
+import { unregisterPushDevice } from "../native/push";
 
 const AuthContext = createContext(null);
 
@@ -62,6 +64,7 @@ export function AuthProvider({ children }) {
   }
 
   async function logout() {
+    await unregisterPushDevice(); // this device should stop getting alerts once nobody is signed in
     try {
       const refreshToken = localStorage.getItem("wb_refresh_token");
       await client.post("/auth/logout/", { refresh: refreshToken });
@@ -70,6 +73,7 @@ export function AuthProvider({ children }) {
     } finally {
       localStorage.removeItem("wb_access_token");
       localStorage.removeItem("wb_refresh_token");
+      closeLiveSocket();
       setUser(null);
     }
   }

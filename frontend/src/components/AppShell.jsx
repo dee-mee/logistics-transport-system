@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { Outlet } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import Sidebar from "./Sidebar";
+import LiveAlerts from "./LiveAlerts";
 import NotificationDropdown from "./NotificationDropdown";
 import ProfileDropdown from "./ProfileDropdown";
 
@@ -12,6 +13,7 @@ export default function AppShell() {
     <div className="flex min-h-screen bg-gray-100">
       {/* Fixed Sidebar with new design */}
       <Sidebar />
+      <LiveAlerts />
       
       {/* Main Content Area */}
       <div className="flex-1 ml-[256px] flex flex-col">

@@ -2,19 +2,24 @@ import { useState, useEffect } from 'react';
 import { Bell, X, Check, AlertCircle, Info, CheckCircle } from 'lucide-react';
 import client from '../api/client';
 import LocationMapModal, { LocationLink } from './LocationMapModal';
+import { useLiveEvent } from '../realtime/socket';
+import { enableBrowserPush, useBrowserPushOffer } from '../native/push';
 
 function NotificationDropdown() {
   const [isOpen, setIsOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [mapLocation, setMapLocation] = useState(null);
+  const [offerPush, setOfferPush] = useBrowserPushOffer();
 
   useEffect(() => {
     loadNotifications();
-    // Poll for new notifications every 30 seconds
-    const interval = setInterval(loadNotifications, 30000);
+    // New notifications arrive over the live socket; this only catches anything missed
+    const interval = setInterval(loadNotifications, 120000);
     return () => clearInterval(interval);
   }, []);
+
+  useLiveEvent('notification', () => loadNotifications());
 
   async function loadNotifications() {
     try {
@@ -90,6 +95,21 @@ function NotificationDropdown() {
               )}
             </div>
             
+            {offerPush && (
+              <div className="px-4 py-3 bg-blue-50 border-b text-sm flex items-center justify-between gap-3">
+                <span className="text-gray-700">Get alerts like SOS even when this tab is closed.</span>
+                <button
+                  onClick={async () => {
+                    await enableBrowserPush().catch(() => false);
+                    setOfferPush(false);
+                  }}
+                  className="shrink-0 bg-[#1e3a8a] text-white text-xs font-medium px-3 py-1.5 rounded-lg"
+                >
+                  Turn on
+                </button>
+              </div>
+            )}
+
             <div className="overflow-y-auto max-h-72">
               {notifications.length === 0 ? (
                 <div className="p-8 text-center text-gray-500">

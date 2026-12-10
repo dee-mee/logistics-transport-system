@@ -20,7 +20,8 @@ import {
   ChevronRight,
   User,
   LogOut,
-  Waypoints
+  Waypoints,
+  Smartphone,
 } from 'lucide-react';
 
 function Sidebar() {
@@ -52,7 +53,7 @@ function Sidebar() {
   const ROLE_MENUS = {
     manager: ['/dashboard', '/shipments', '/trips', '/routes', '/live-map', '/alerts', '/fleet', '/reports', '/documents', '/notifications', '/profile'],
     dispatcher: ['/dashboard', '/shipments', '/trips', '/routes', '/live-map', '/alerts', '/fleet', '/fuel', '/maintenance', '/reports', '/documents', '/notifications', '/profile'],
-    driver: ['/dashboard', '/trips', '/routes', '/live-map', '/alerts', '/fuel', '/documents', '/notifications', '/profile'],
+    driver: ['/driver', '/dashboard', '/trips', '/routes', '/live-map', '/alerts', '/fuel', '/documents', '/notifications', '/profile'],
     customer: ['/dashboard', '/shipments', '/alerts', '/notifications', '/profile'],
     viewer: ['/dashboard', '/shipments', '/trips', '/routes', '/live-map', '/fleet', '/reports', '/notifications', '/profile'],
   };
@@ -69,6 +70,7 @@ function Sidebar() {
       id: 'main',
       title: 'Main',
       items: [
+        { path: '/driver', icon: Smartphone, label: 'Driver mode' },
         { path: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
       ]
     },

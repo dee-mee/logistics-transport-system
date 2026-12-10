@@ -1,12 +1,19 @@
 import { useEffect, useState } from "react";
-import { Plus, X, MapPin, User, Truck, Play, Map, Link2, FileSignature } from "lucide-react";
+import { Plus, X, MapPin, User, Truck, Play, Map, Link2, FileSignature, MessageCircle, Wallet, Star } from "lucide-react";
 import client from "../api/client";
 import StatusBadge from "../components/StatusBadge";
 import ManifestTag from "../components/ManifestTag";
 import LocationPicker from "../components/LocationPicker";
 import DriverTracking from "../components/DriverTracking";
+import QuoteBreakdown from "../components/QuoteBreakdown";
+import PayWithMpesa from "../components/PayWithMpesa";
+import RateDelivery from "../components/RateDelivery";
+import ShipmentChat from "../components/ShipmentChat";
+import DriverSuggestions from "../components/DriverSuggestions";
 import { useAuth } from "../context/AuthContext";
 import { apiError, canDispatch, roleOf } from "../utils/role";
+
+const money = (amount) => (amount != null ? `KES ${Math.round(Number(amount)).toLocaleString()}` : "—");
 
 const STATUS_OPTIONS = ["pending", "confirmed", "assigned", "in_transit", "delivered", "cancelled", "failed"];
 
@@ -22,6 +29,10 @@ const MANUAL_TRANSITIONS = {
 };
 
 function CreateShipmentModal({ onClose, onCreated }) {
+  const { user } = useAuth();
+  const isCustomer = roleOf(user) === "customer";
+  const [quote, setQuote] = useState(null);
+  const [quoteError, setQuoteError] = useState("");
   const [customers, setCustomers] = useState([]);
   const [loadingCustomers, setLoadingCustomers] = useState(false);
   const [form, setForm] = useState({
@@ -33,7 +44,29 @@ function CreateShipmentModal({ onClose, onCreated }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  // Live price as soon as both places and the load are known
   useEffect(() => {
+    if (form.pickup_lat == null || form.dropoff_lat == null) {
+      setQuote(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      client.post("/orders/shipments/quote/", {
+        pickup_lat: form.pickup_lat, pickup_lng: form.pickup_lng,
+        dropoff_lat: form.dropoff_lat, dropoff_lng: form.dropoff_lng,
+        weight_kg: parseFloat(form.weight_kg) || 0, priority: form.priority,
+      }).then((res) => {
+        if (!cancelled) { setQuote(res.data); setQuoteError(""); }
+      }).catch((err) => {
+        if (!cancelled) { setQuote(null); setQuoteError(apiError(err, "Couldn't price this trip")); }
+      });
+    }, 400);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [form.pickup_lat, form.pickup_lng, form.dropoff_lat, form.dropoff_lng, form.weight_kg, form.priority]);
+
+  useEffect(() => {
+    if (isCustomer) return; // customers book for themselves
     setLoadingCustomers(true);
     client.get("/orders/customers/").then((res) => {
       setCustomers(res.data.results ?? res.data);
@@ -43,11 +76,7 @@ function CreateShipmentModal({ onClose, onCreated }) {
     }).finally(() => {
       setLoadingCustomers(false);
     });
-    client.get("/fleet/drivers/").then((res) => {
-    }).catch((err) => {
-      console.error('Error loading drivers:', err);
-    });
-  }, []);
+  }, [isCustomer]);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -55,7 +84,12 @@ function CreateShipmentModal({ onClose, onCreated }) {
     setBusy(true);
     try {
       let customerId = form.customer;
-      if (useNewCustomer) {
+      if (isCustomer && (form.pickup_lat == null || form.dropoff_lat == null)) {
+        setError("Pick the pickup and drop-off from the suggestions or the map so we can price the trip");
+        setBusy(false);
+        return;
+      }
+      if (!isCustomer && useNewCustomer) {
         const res = await client.post("/orders/customers/", newCustomer);
         customerId = res.data.id;
       }
@@ -96,7 +130,13 @@ function CreateShipmentModal({ onClose, onCreated }) {
       };
       
       
-      await client.post("/orders/shipments/", shipmentData);
+      if (isCustomer) {
+        delete shipmentData.customer;
+        delete shipmentData.price; // set from the quote on the server
+        await client.post("/orders/shipments/book/", shipmentData);
+      } else {
+        await client.post("/orders/shipments/", shipmentData);
+      }
       onCreated();
     } catch (err) {
       console.error('Error creating shipment:', err);
@@ -113,13 +153,13 @@ function CreateShipmentModal({ onClose, onCreated }) {
     <div className="fixed inset-0 bg-ink/40 flex items-center justify-center z-50 px-4">
       <div className="bg-white rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
         <div className="px-6 py-4 border-b border-line flex items-center justify-between sticky top-0 bg-white">
-          <h2 className="font-display font-semibold text-lg text-ink">New shipment</h2>
+          <h2 className="font-display font-semibold text-lg text-ink">{isCustomer ? "Book a delivery" : "New shipment"}</h2>
           <button onClick={onClose} className="text-ink-700/50 hover:text-ink"><X size={20} /></button>
         </div>
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           {error && <div className="text-sm text-rust bg-rust-light rounded-lg px-3 py-2">{error}</div>}
 
-          <div>
+          {!isCustomer && <div>
             <div className="flex items-center gap-3 mb-2">
               <button type="button" onClick={() => setUseNewCustomer(true)}
                 className={`text-xs font-medium px-2.5 py-1 rounded-full ${useNewCustomer ? "bg-teal-light text-teal" : "bg-line/40 text-ink-700"}`}>
@@ -160,7 +200,7 @@ function CreateShipmentModal({ onClose, onCreated }) {
                 )}
               </select>
             )}
-          </div>
+          </div>}
 
           <div>
             <LocationPicker
@@ -186,7 +226,7 @@ function CreateShipmentModal({ onClose, onCreated }) {
               }}
             />
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className={`grid ${isCustomer ? "grid-cols-2" : "grid-cols-3"} gap-3`}>
             <div>
               <label className="block text-sm font-medium text-ink-700 mb-1.5">Weight (kg)</label>
               <input type="number" step="0.01" value={form.weight_kg}
@@ -202,18 +242,26 @@ function CreateShipmentModal({ onClose, onCreated }) {
                 <option value="urgent">Urgent</option>
               </select>
             </div>
+            {!isCustomer && (
             <div>
-              <label className="block text-sm font-medium text-ink-700 mb-1.5">Price ($)</label>
-              <input type="number" step="0.01" min="0" value={form.price}
+              <label className="block text-sm font-medium text-ink-700 mb-1.5">Price (KES)</label>
+              <input type="number" step="1" min="0" value={form.price}
                 onChange={(e) => setForm({ ...form, price: e.target.value })}
-                placeholder="Optional"
+                placeholder={quote ? `Quote: ${Math.round(quote.total)}` : "From quote"}
                 className="w-full border border-line rounded-lg px-3 py-2 text-sm" />
             </div>
+            )}
           </div>
+
+          {quote && <QuoteBreakdown quote={quote} compact={!isCustomer} />}
+          {!isCustomer && quote && (
+            <p className="text-xs text-ink-700/60 -mt-2">Leave the price empty to charge the quote, or type your own.</p>
+          )}
+          {quoteError && <p className="text-xs text-rust">{quoteError}</p>}
 
           <button type="submit" disabled={busy}
             className="w-full bg-ink text-white rounded-lg py-2.5 text-sm font-medium hover:bg-ink-700 transition-colors disabled:opacity-50">
-            {busy ? "Creating…" : "Create shipment"}
+            {busy ? (isCustomer ? "Booking…" : "Creating…") : isCustomer ? (quote ? `Book for ${money(quote.total)}` : "Book delivery") : "Create shipment"}
           </button>
         </form>
       </div>
@@ -223,6 +271,7 @@ function CreateShipmentModal({ onClose, onCreated }) {
 
 function ShipmentDrawer({ shipment: initialShipment, onClose, onUpdated }) {
   const { user } = useAuth();
+  const isCustomer = roleOf(user) === "customer";
   const [shipment, setShipment] = useState(initialShipment);
   const [events, setEvents] = useState([]);
   const [copied, setCopied] = useState(false);
@@ -385,7 +434,8 @@ function ShipmentDrawer({ shipment: initialShipment, onClose, onUpdated }) {
               <div className="flex justify-between"><dt className="text-ink-700/60">Dropoff</dt><dd className="text-right">{shipment.dropoff_address}</dd></div>
               <div className="flex justify-between"><dt className="text-ink-700/60">Weight</dt><dd>{shipment.weight_kg} kg</dd></div>
               <div className="flex justify-between"><dt className="text-ink-700/60">Priority</dt><dd className="capitalize">{shipment.priority}</dd></div>
-              <div className="flex justify-between"><dt className="text-ink-700/60">Price</dt><dd>{shipment.price != null ? `$${Number(shipment.price).toLocaleString()}` : '—'}</dd></div>
+              <div className="flex justify-between"><dt className="text-ink-700/60">Price</dt><dd>{money(shipment.price)}{shipment.distance_km ? <span className="text-ink-700/50"> · {shipment.distance_km} km</span> : null}</dd></div>
+              <div className="flex justify-between"><dt className="text-ink-700/60">Payment</dt><dd className={`capitalize ${shipment.payment_status === "paid" ? "text-green-700" : ""}`}>{shipment.payment_status || "unpaid"}</dd></div>
               {shipment.driver_name && (
                 <div className="flex justify-between"><dt className="text-ink-700/60">Driver</dt><dd className="text-right">{shipment.driver_name}</dd></div>
               )}
@@ -450,6 +500,12 @@ function ShipmentDrawer({ shipment: initialShipment, onClose, onUpdated }) {
                   </button>
                 ) : (
                   <div className="space-y-3">
+                    <DriverSuggestions
+                      shipmentId={shipment.id}
+                      selectedDriverId={selectedDriver}
+                      onPick={(c) => { setSelectedDriver(c.driver_id); setSelectedVehicle(c.vehicle_id); }}
+                    />
+                    <div className="text-xs text-ink-700/50">or choose yourself</div>
                     <select
                       value={selectedDriver}
                       onChange={(e) => setSelectedDriver(e.target.value)}
@@ -579,6 +635,34 @@ function ShipmentDrawer({ shipment: initialShipment, onClose, onUpdated }) {
             <DriverTracking shipment={shipment} />
           )}
 
+          {shipment.status !== "cancelled" && shipment.price != null && (isCustomer || canDispatch(user)) && (
+            <div className="border-t border-line pt-4">
+              <h3 className="font-medium text-ink mb-3 flex items-center gap-2"><Wallet size={16} /> Payment</h3>
+              <PayWithMpesa
+                shipment={shipment}
+                defaultPhone={isCustomer ? user?.phone_number || "" : shipment.customer_phone || ""}
+                onPaid={() => refreshShipment()}
+              />
+              {shipment.payment_status !== "paid" && !isCustomer && (
+                <p className="text-xs text-ink-700/50 mt-2">Sends an M-Pesa prompt to the customer's phone.</p>
+              )}
+            </div>
+          )}
+
+          {shipment.status === "delivered" && (isCustomer || shipment.rating) && (
+            <div className="border-t border-line pt-4">
+              <h3 className="font-medium text-ink mb-3 flex items-center gap-2"><Star size={16} /> {isCustomer && !shipment.rating ? "How was this delivery?" : "Customer rating"}</h3>
+              <RateDelivery shipment={shipment} onRated={(s) => { setShipment(s); onUpdated(); }} />
+            </div>
+          )}
+
+          {shipment.status !== "cancelled" && (shipment.driver || isCustomer || canDispatch(user)) && (
+            <div className="border-t border-line pt-4">
+              <h3 className="font-medium text-ink mb-3 flex items-center gap-2"><MessageCircle size={16} /> Messages</h3>
+              <ShipmentChat shipmentId={shipment.id} height="h-56" />
+            </div>
+          )}
+
           <div>
             <h3 className="font-medium text-ink mb-3">Status timeline</h3>
             <div className="space-y-3">
@@ -664,11 +748,11 @@ export default function Shipments() {
           <h1 className="font-display text-2xl font-semibold text-ink mb-1">Shipments</h1>
           <p className="text-sm text-ink-700/60">Every order moving through the network.</p>
         </div>
-        {/* Only show New shipment button for non-drivers */}
-        {canDispatch(user) && (
+        {/* Dispatch creates shipments; customers book their own at the quoted price */}
+        {(canDispatch(user) || roleOf(user) === "customer") && (
           <button onClick={() => setShowCreate(true)}
             className="flex items-center gap-2 bg-ink text-white rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-ink-700 transition-colors">
-            <Plus size={16} /> New shipment
+            <Plus size={16} /> {roleOf(user) === "customer" ? "Book a delivery" : "New shipment"}
           </button>
         )}
       </div>
@@ -711,7 +795,7 @@ export default function Shipments() {
                   <td className="px-5 py-3 text-ink-700">{s.pickup_address} → {s.dropoff_address}</td>
                   <td className="px-5 py-3 text-ink-700">{s.customer_name}</td>
                   <td className="px-5 py-3 text-ink-700 capitalize">{s.priority}</td>
-                  <td className="px-5 py-3 text-ink-700">{s.price != null ? `$${Number(s.price).toLocaleString()}` : '—'}</td>
+                  <td className="px-5 py-3 text-ink-700">{money(s.price)}{s.payment_status === "paid" && <span className="ml-1.5 text-[10px] font-semibold text-green-700">PAID</span>}</td>
                   <td className="px-5 py-3"><StatusBadge status={s.status} /></td>
                 </tr>
               ))}

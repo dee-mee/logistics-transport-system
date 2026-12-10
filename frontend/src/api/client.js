@@ -4,6 +4,22 @@ const API_BASE = import.meta.env.VITE_API_BASE || "http://127.0.0.1:8000/api";
 
 const client = axios.create({ baseURL: API_BASE });
 
+// Swap the refresh token for a new access token. Shared by the API client and the live socket.
+let refreshing = null;
+export function refreshAccessToken() {
+  const refreshToken = localStorage.getItem("wb_refresh_token");
+  if (!refreshToken) return Promise.reject(new Error("Not signed in"));
+  refreshing ??= axios
+    .post(`${API_BASE}/auth/login/refresh/`, { refresh: refreshToken })
+    .then((response) => {
+      localStorage.setItem("wb_access_token", response.data.access);
+      if (response.data.refresh) localStorage.setItem("wb_refresh_token", response.data.refresh);
+      return response.data.access;
+    })
+    .finally(() => { refreshing = null; });
+  return refreshing;
+}
+
 client.interceptors.request.use((config) => {
   const accessToken = localStorage.getItem("wb_access_token");
   if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
@@ -20,16 +36,9 @@ client.interceptors.response.use(
       originalRequest._retry = true;
       
       try {
-        const refreshToken = localStorage.getItem("wb_refresh_token");
-        if (refreshToken) {
-          const response = await axios.post(`${API_BASE}/auth/login/refresh/`, {
-            refresh: refreshToken
-          });
-          
-          localStorage.setItem("wb_access_token", response.data.access);
-          localStorage.setItem("wb_refresh_token", response.data.refresh);
-          
-          originalRequest.headers.Authorization = `Bearer ${response.data.access}`;
+        if (localStorage.getItem("wb_refresh_token")) {
+          const access = await refreshAccessToken();
+          originalRequest.headers.Authorization = `Bearer ${access}`;
           return client(originalRequest);
         }
       } catch (refreshError) {
@@ -63,5 +72,6 @@ client.interceptors.response.use(
   }
 );
 
+export { API_BASE };
 export default client;
 export const apiClient = client;

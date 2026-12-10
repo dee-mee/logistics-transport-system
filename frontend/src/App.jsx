@@ -1,9 +1,12 @@
 import { lazy, Suspense, useEffect } from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import AppShell from "./components/AppShell";
 import LiveMapLayout from "./components/LiveMapLayout";
 import Login from "./pages/Login";
+import { roleOf } from "./utils/role";
+import { isNativeApp } from "./native/platform";
+import { usePushRegistration } from "./native/push";
 
 // Pages are split into their own chunks so the first load only pulls what it shows.
 // The importers are kept so every chunk can also be fetched in the background after login.
@@ -24,6 +27,7 @@ const pageImporters = {
   Organization: () => import("./pages/Organization"),
   Reports: () => import("./pages/Reports"),
   Documents: () => import("./pages/Documents"),
+  DriverHome: () => import("./pages/DriverHome"),
 };
 
 const Dashboard = lazy(pageImporters.Dashboard);
@@ -42,6 +46,7 @@ const Users = lazy(pageImporters.Users);
 const Organization = lazy(pageImporters.Organization);
 const Reports = lazy(pageImporters.Reports);
 const Documents = lazy(pageImporters.Documents);
+const DriverHome = lazy(pageImporters.DriverHome);
 const TrackShipment = lazy(() => import("./pages/TrackShipment"));
 
 // Once signed in, warm up every page chunk while the browser is idle so switching tabs never waits on a download.
@@ -69,9 +74,23 @@ function PrivateRoute({ children }) {
   return children;
 }
 
+// Drivers in the phone app, or on a phone-sized screen, start on the driver screen.
+// "?full=1" lets them through to the full site when they ask for it.
+function DriverAware({ children }) {
+  const { user } = useAuth();
+  const location = useLocation();
+  const small = typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
+  const wantsFull = new URLSearchParams(location.search).has("full");
+  if (roleOf(user) === "driver" && (isNativeApp() || small) && !wantsFull) {
+    return <Navigate to="/driver" replace />;
+  }
+  return children;
+}
+
 function AppRoutes() {
   const { user, loading } = useAuth();
   usePrefetchPages(!!user);
+  usePushRegistration(user);
   if (loading) return <Loading />;
 
   return (
@@ -81,6 +100,14 @@ function AppRoutes() {
         {/* Public: customers follow their shipment with the tracking code, no account needed */}
         <Route path="/track" element={<TrackShipment />} />
         <Route path="/track/:code" element={<TrackShipment />} />
+        <Route
+          path="/driver"
+          element={
+            <PrivateRoute>
+              <DriverHome />
+            </PrivateRoute>
+          }
+        />
         <Route
           path="/live-map"
           element={
@@ -99,8 +126,8 @@ function AppRoutes() {
             </PrivateRoute>
           }
         >
-          <Route index element={<Dashboard />} />
-          <Route path="dashboard" element={<Dashboard />} />
+          <Route index element={<DriverAware><Dashboard /></DriverAware>} />
+          <Route path="dashboard" element={<DriverAware><Dashboard /></DriverAware>} />
           <Route path="shipments" element={<Shipments />} />
           <Route path="fleet" element={<Fleet />} />
           <Route path="trips" element={<Trips />} />

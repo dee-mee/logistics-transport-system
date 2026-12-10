@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import client from '../api/client';
+import AnimatedMarker from '../components/AnimatedMarker';
+import { useLiveEvent, useLiveStatus } from '../realtime/socket';
 import 'leaflet/dist/leaflet.css';
 import './LiveMap.css';
 
@@ -49,7 +51,8 @@ const LiveMap = () => {
   const [vehicles, setVehicles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [selectedVehicle, setSelectedVehicle] = useState(null);
+  const [selectedVehicleId, setSelectedVehicleId] = useState(null);
+  const liveStatus = useLiveStatus();
   const [mapCenter, setMapCenter] = useState([20, 0]); // Default center
   const [mapZoom, setMapZoom] = useState(2);
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
@@ -59,22 +62,40 @@ const LiveMap = () => {
     driver: ''
   });
 
+  // Positions arrive live over the socket; this slower refresh only catches anything
+  // missed while the connection was down.
   useEffect(() => {
-    fetchLiveMapData();
-    // Refresh every 30 seconds
-    const interval = setInterval(fetchLiveMapData, 30000);
-    return () => clearInterval(interval);
+    fetchLiveMapData({ first: true });
   }, []);
+  const isLive = liveStatus === 'live';
+  useEffect(() => {
+    if (isLive) fetchLiveMapData(); // catch up on anything missed while disconnected
+    const interval = setInterval(() => fetchLiveMapData(), isLive ? 120000 : 30000);
+    return () => clearInterval(interval);
+  }, [isLive]);
 
-  const fetchLiveMapData = async () => {
+  useLiveEvent('vehicle.location', (update) => {
+    setVehicles((current) => {
+      const index = current.findIndex((v) => String(v.vehicle_id) === String(update.vehicle_id));
+      if (index === -1) return [...current, update];
+      const next = current.slice();
+      next[index] = { ...current[index], ...update };
+      return next;
+    });
+  });
+
+  const selectedVehicle = vehicles.find((v) => String(v.vehicle_id) === String(selectedVehicleId)) || null;
+  const setSelectedVehicle = (vehicle) => setSelectedVehicleId(vehicle ? vehicle.vehicle_id : null);
+
+  const fetchLiveMapData = async ({ first = false } = {}) => {
     try {
-      setLoading(true);
+      if (first) setLoading(true);
       const response = await client.get('/tracking/location-pings/live_map/');
       setVehicles(response.data);
       setError(null);
       
-      // Update map center if we have vehicles, otherwise keep default
-      if (response.data.length > 0) {
+      // Centre on the fleet once; after that the view stays where the user put it
+      if (first && response.data.length > 0) {
         const validVehicles = response.data.filter(v => v.lat && v.lng);
         if (validVehicles.length > 0) {
           const avgLat = validVehicles.reduce((sum, v) => sum + parseFloat(v.lat), 0) / validVehicles.length;
@@ -142,7 +163,7 @@ const LiveMap = () => {
           <div className="text-red-600 text-xl mb-2">Error loading map</div>
           <div className="text-gray-600">{error}</div>
           <button 
-            onClick={fetchLiveMapData}
+            onClick={() => fetchLiveMapData({ first: true })}
             className="mt-4 px-4 py-2 bg-teal-600 text-white rounded-lg hover:bg-teal-700"
           >
             Retry
@@ -164,6 +185,10 @@ const LiveMap = () => {
           </div>
         </div>
         <div className="flex items-center gap-4">
+          <div className="flex items-center gap-1.5 text-xs font-medium" title={liveStatus === 'live' ? 'Positions update the moment drivers report them' : 'Reconnecting; the map refreshes every 30 seconds meanwhile'}>
+            <span className={`w-2 h-2 rounded-full ${liveStatus === 'live' ? 'bg-green-500 animate-pulse' : 'bg-amber-500'}`} />
+            <span className={liveStatus === 'live' ? 'text-green-700' : 'text-amber-700'}>{liveStatus === 'live' ? 'Live' : 'Reconnecting…'}</span>
+          </div>
           <div className="text-sm text-gray-600">
             <span className="font-semibold text-gray-900">{filteredVehicles.length}</span> vehicles tracked
           </div>
@@ -241,7 +266,7 @@ const LiveMap = () => {
                       </button>
                       <button
                         onClick={() => {
-                          fetchLiveMapData();
+                          fetchLiveMapData({ first: true });
                           setShowFilterDropdown(false);
                         }}
                         className="w-full px-3 py-2 bg-[#1e3a8a] text-white rounded-lg text-sm font-medium hover:bg-[#1e40af] transition-colors flex items-center justify-center gap-2"
@@ -280,7 +305,7 @@ const LiveMap = () => {
             if (!lat || !lng || isNaN(lat) || isNaN(lng)) return null;
             
             return (
-              <Marker
+              <AnimatedMarker
                 key={vehicle.vehicle_id}
                 position={[lat, lng]}
                 icon={customIcon(getStatusColor(vehicle.status), getVehicleIcon(vehicle.vehicle_type))}
@@ -303,7 +328,7 @@ const LiveMap = () => {
                     </div>
                   </div>
                 </Popup>
-              </Marker>
+              </AnimatedMarker>
             );
           })}
         </MapContainer>

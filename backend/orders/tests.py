@@ -1,3 +1,4 @@
+from unittest.mock import patch
 from decimal import Decimal
 
 from rest_framework.test import APITestCase
@@ -57,3 +58,184 @@ class ShipmentEtaTests(APITestCase):
         listing = staff.get('/api/orders/shipments/').data
         rows = listing['results'] if isinstance(listing, dict) else listing
         self.assertIsNone(rows[0]['eta'])
+
+
+from datetime import date, timedelta  # noqa: E402
+
+from orders.models import Customer, Shipment, ShipmentMessage  # noqa: E402
+from tracking.models import VehicleLocationPing  # noqa: E402
+
+NAIROBI_CBD = {'pickup_lat': -1.286389, 'pickup_lng': 36.817223}
+THIKA = {'dropoff_lat': -1.0333, 'dropoff_lng': 37.0693}
+
+
+class QuoteAndBookingTests(APITestCase):
+    def setUp(self):
+        self.org = make_org()
+        self.customer_user = make_user(self.org, 'customer')
+        self.customer = Customer.objects.create(organization=self.org, user=self.customer_user,
+                                                contact_name='Jane', contact_phone='0712345678')
+        self.dispatcher = make_user(self.org, 'dispatcher')
+
+    def quote(self, user, **extra):
+        return client_for(user).post('/api/orders/shipments/quote/',
+                                     {**NAIROBI_CBD, **THIKA, 'weight_kg': 2000, **extra}, format='json')
+
+    def test_quote_adds_up(self):
+        q = self.quote(self.customer_user).data
+        self.assertEqual(q['currency'], 'KES')
+        self.assertGreater(q['distance_km'], 30)
+        line_total = sum(line['amount'] for line in q['lines'])
+        self.assertAlmostEqual(line_total, q['total'], delta=3)  # rounding per line
+        self.assertAlmostEqual(q['vat'], q['subtotal'] * 0.16, delta=1)
+
+    def test_heavier_and_faster_costs_more(self):
+        base = self.quote(self.customer_user).data['total']
+        self.assertGreater(self.quote(self.customer_user, weight_kg=10000).data['total'], base)
+        self.assertGreater(self.quote(self.customer_user, priority='urgent').data['total'], base)
+
+    def test_small_jobs_pay_the_minimum(self):
+        q = self.quote(self.customer_user, dropoff_lat=-1.2870, dropoff_lng=36.8180, weight_kg=10).data
+        self.assertTrue(any('Minimum' in line['label'] for line in q['lines']))
+
+    def test_bad_input_is_explained(self):
+        r = client_for(self.customer_user).post('/api/orders/shipments/quote/', {'weight_kg': 5}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('pickup', r.data['error'])
+
+    def test_customer_books_at_the_quoted_price_whatever_they_send(self):
+        r = client_for(self.customer_user).post('/api/orders/shipments/book/', {
+            **NAIROBI_CBD, **THIKA, 'pickup_address': 'CBD', 'dropoff_address': 'Thika',
+            'weight_kg': 2000, 'price': 1,
+        }, format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        shipment = Shipment.objects.get(id=r.data['id'])
+        self.assertEqual(float(shipment.price), self.quote(self.customer_user).data['total'])
+        self.assertEqual(shipment.customer, self.customer)
+        self.assertIsNotNone(shipment.quote)
+        self.assertEqual(shipment.payment_status, 'unpaid')
+
+    def test_staff_must_name_the_customer(self):
+        r = client_for(self.dispatcher).post('/api/orders/shipments/', {
+            **NAIROBI_CBD, **THIKA, 'pickup_address': 'CBD', 'dropoff_address': 'Thika'}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('customer', r.data)
+
+    def test_staff_price_overrides_the_quote(self):
+        r = client_for(self.dispatcher).post('/api/orders/shipments/', {
+            **NAIROBI_CBD, **THIKA, 'pickup_address': 'CBD', 'dropoff_address': 'Thika',
+            'customer': str(self.customer.id), 'price': 9999}, format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(float(r.data['price']), 9999)
+        self.assertIsNotNone(r.data['quote'])
+
+    def test_drivers_cannot_book(self):
+        driver = make_driver(self.org)
+        r = client_for(driver.user).post('/api/orders/shipments/book/', {**NAIROBI_CBD, **THIKA}, format='json')
+        self.assertEqual(r.status_code, 403)
+
+    def test_price_list_admin_only(self):
+        admin = make_user(self.org, 'admin')
+        self.assertEqual(client_for(self.customer_user).patch('/api/orders/price-list/', {'per_km': 1}, format='json').status_code, 403)
+        r = client_for(admin).patch('/api/orders/price-list/', {'per_km': 150}, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(float(r.data['per_km']), 150)
+        bad = client_for(admin).patch('/api/orders/price-list/', {'urgent_multiplier': 0.5}, format='json')
+        self.assertEqual(bad.status_code, 400)
+
+
+class DriverSuggestionTests(APITestCase):
+    def setUp(self):
+        self.org = make_org()
+        self.dispatcher = make_user(self.org, 'dispatcher')
+        self.shipment = make_shipment(self.org, weight_kg=Decimal('3000'))
+
+    def driver_at(self, lat, lng, **vehicle):
+        vehicle = make_vehicle(self.org, **vehicle)
+        driver = make_driver(self.org, vehicle=vehicle)
+        VehicleLocationPing.objects.create(organization=self.org, vehicle=vehicle, driver=driver,
+                                           lat=Decimal(str(lat)), lng=Decimal(str(lng)))
+        return driver
+
+    def suggest(self):
+        r = client_for(self.dispatcher).get(f'/api/orders/shipments/{self.shipment.id}/suggest_drivers/')
+        self.assertEqual(r.status_code, 200, r.data)
+        return r.data
+
+    def test_nearest_fit_driver_first(self):
+        far = self.driver_at(-1.0333, 37.0693)    # Thika
+        near = self.driver_at(-1.2900, 36.8250)   # next to the pickup
+        data = self.suggest()
+        order = [c['driver_id'] for c in data['candidates']]
+        self.assertEqual(order[:2], [str(near.id), str(far.id)])
+        self.assertIsNotNone(data['candidates'][0]['eta_minutes'])
+
+    def test_unfit_drivers_are_left_out_with_reasons(self):
+        small = self.driver_at(-1.29, 36.82, capacity_kg=Decimal('1000'))
+        expired = self.driver_at(-1.29, 36.82)
+        expired.license_expiry = date.today() - timedelta(days=1)
+        expired.save()
+        busy = self.driver_at(-1.29, 36.82)
+        make_shipment(self.org, driver=busy, vehicle=busy.assigned_vehicle, status=Shipment.Status.IN_TRANSIT)
+
+        data = self.suggest()
+        self.assertEqual(data['candidates'], [])
+        reasons = {u['driver_id']: ' '.join(u['reasons']) for u in data['unavailable']}
+        self.assertIn('1000 kg', reasons[str(small.id)])
+        self.assertIn('license expired', reasons[str(expired.id)])
+        self.assertIn('active shipment', reasons[str(busy.id)])
+
+    def test_not_for_customers(self):
+        customer = make_user(self.org, 'customer')
+        r = client_for(customer).get(f'/api/orders/shipments/{self.shipment.id}/suggest_drivers/')
+        self.assertIn(r.status_code, (403, 404))
+
+
+class RatingAndChatTests(APITestCase):
+    def setUp(self):
+        self.org = make_org()
+        self.customer_user = make_user(self.org, 'customer')
+        customer = Customer.objects.create(organization=self.org, user=self.customer_user, contact_name='Jane', contact_phone='0712345678')
+        self.driver = make_driver(self.org, vehicle=make_vehicle(self.org))
+        self.shipment = make_shipment(self.org, customer=customer, driver=self.driver,
+                                      vehicle=self.driver.assigned_vehicle, status=Shipment.Status.IN_TRANSIT)
+        self.dispatcher = make_user(self.org, 'dispatcher')
+
+    def test_rate_only_after_delivery_and_once(self):
+        url = f'/api/orders/shipments/{self.shipment.id}/rate/'
+        self.assertEqual(client_for(self.customer_user).post(url, {'rating': 5}, format='json').status_code, 400)
+        Shipment.objects.filter(pk=self.shipment.pk).update(status=Shipment.Status.DELIVERED)
+        r = client_for(self.customer_user).post(url, {'rating': 4, 'comment': 'On time'}, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['rating'], 4)
+        self.assertEqual(client_for(self.customer_user).post(url, {'rating': 1}, format='json').status_code, 400)
+        self.assertEqual(client_for(self.dispatcher).post(url, {'rating': 5}, format='json').status_code, 403)
+
+    def test_chat_between_customer_driver_and_dispatch(self):
+        from notifications.models import Notification
+        url = f'/api/orders/shipments/{self.shipment.id}/messages/'
+        r = client_for(self.customer_user).post(url, {'body': 'Please call when at the gate'}, format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        client_for(self.driver.user).post(url, {'body': 'Will do'}, format='json')
+        client_for(self.dispatcher).post(url, {'body': 'Noted'}, format='json')
+
+        thread = client_for(self.driver.user).get(url).data
+        self.assertEqual([m['body'] for m in thread], ['Please call when at the gate', 'Will do', 'Noted'])
+        self.assertTrue(thread[1]['mine'])
+        # the driver was told about the customer's message; nobody is emailed about chat
+        self.assertTrue(Notification.objects.filter(user=self.driver.user, title__contains=self.shipment.tracking_code).exists())
+        self.assertFalse(Notification.objects.filter(title__startswith='Message about', channel='email').exists())
+
+    @patch('notifications.push.in_background')
+    def test_chat_runs_its_commit_hooks(self, _push):
+        url = f'/api/orders/shipments/{self.shipment.id}/messages/'
+        with self.captureOnCommitCallbacks(execute=True) as hooks:
+            r = client_for(self.driver.user).post(url, {'body': 'At the gate'}, format='json')
+        self.assertEqual(r.status_code, 201)
+        self.assertTrue(hooks)
+
+    def test_outsiders_cannot_read_the_chat(self):
+        ShipmentMessage.objects.create(shipment=self.shipment, sender=self.customer_user, body='private')
+        other_driver = make_driver(self.org)
+        r = client_for(other_driver.user).get(f'/api/orders/shipments/{self.shipment.id}/messages/')
+        self.assertEqual(r.status_code, 404)

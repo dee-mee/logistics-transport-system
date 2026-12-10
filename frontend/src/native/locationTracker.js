@@ -1,0 +1,128 @@
+import { registerPlugin } from "@capacitor/core";
+import client from "../api/client";
+import { isNativeApp } from "./platform";
+
+// Continuous driver location sharing, like a ride-hailing driver app.
+//
+// In the phone app this uses a background location service (with the persistent
+// "sharing location" notification Android requires), so tracking carries on with the
+// screen locked. In a browser it uses watchPosition, which stops when the tab sleeps.
+//
+// To keep battery and data use down, positions are sent
+//   - every MOVING_INTERVAL_MS while the truck is moving (moved > MIN_MOVE_M), and
+//   - every PARKED_INTERVAL_MS as a heartbeat while it is parked.
+
+const MOVING_INTERVAL_MS = 15 * 1000;
+const PARKED_INTERVAL_MS = 2 * 60 * 1000;
+const MIN_MOVE_M = 25;
+
+const BackgroundGeolocation = registerPlugin("BackgroundGeolocation");
+
+function metersBetween(a, b) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+function createSender(onSent, onError) {
+  let last = null; // { lat, lng, at }
+  let sending = false;
+
+  return async function maybeSend(fix) {
+    const now = Date.now();
+    if (sending) return;
+    if (last) {
+      const moved = metersBetween(last, fix);
+      const since = now - last.at;
+      const due = moved >= MIN_MOVE_M ? since >= MOVING_INTERVAL_MS : since >= PARKED_INTERVAL_MS;
+      if (!due) return;
+    }
+    sending = true;
+    try {
+      await client.post("/tracking/location-pings/report_location/", {
+        lat: fix.lat.toFixed(6),
+        lng: fix.lng.toFixed(6),
+        speed_kmh: fix.speed != null && fix.speed >= 0 ? (fix.speed * 3.6).toFixed(1) : undefined,
+        heading_deg: fix.bearing != null && !Number.isNaN(fix.bearing) ? fix.bearing.toFixed(1) : undefined,
+        address: "Live location",
+      });
+      last = { lat: fix.lat, lng: fix.lng, at: now };
+      onSent?.(new Date(now));
+    } catch (err) {
+      onError?.(err);
+    } finally {
+      sending = false;
+    }
+  };
+}
+
+/**
+ * Start sharing. Returns a function that stops it.
+ * onSent(date) after each successful upload; onError(err) on failures (e.g. permission denied).
+ */
+export async function startLocationSharing({ onSent, onError } = {}) {
+  const send = createSender(onSent, onError);
+  let parkedTimer = null;
+  let latest = null;
+
+  // watchers only fire on movement; resend the last fix as a heartbeat while parked
+  const heartbeat = () => {
+    parkedTimer = setInterval(() => latest && send(latest), PARKED_INTERVAL_MS);
+  };
+
+  if (isNativeApp()) {
+    const id = await BackgroundGeolocation.addWatcher(
+      {
+        backgroundTitle: "Sharing your location with dispatch",
+        backgroundMessage: "Live tracking is on while you are on duty.",
+        requestPermissions: true,
+        stale: false,
+        distanceFilter: 10,
+      },
+      (location, error) => {
+        if (error) {
+          if (error.code === "NOT_AUTHORIZED") {
+            onError?.(new Error("Location permission is off. Turn on 'Allow all the time' for this app in Settings."));
+          } else {
+            onError?.(error);
+          }
+          return;
+        }
+        latest = { lat: location.latitude, lng: location.longitude, speed: location.speed, bearing: location.bearing };
+        send(latest);
+      }
+    );
+    heartbeat();
+    return () => {
+      clearInterval(parkedTimer);
+      BackgroundGeolocation.removeWatcher({ id });
+    };
+  }
+
+  if (!navigator.geolocation) {
+    onError?.(new Error("This browser can't share location."));
+    return () => {};
+  }
+  const watchId = navigator.geolocation.watchPosition(
+    (pos) => {
+      latest = { lat: pos.coords.latitude, lng: pos.coords.longitude, speed: pos.coords.speed, bearing: pos.coords.heading };
+      send(latest);
+    },
+    (err) => onError?.(new Error(err.code === 1 ? "Location access was denied. Allow it in the browser settings." : "Couldn't read your location.")),
+    { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 }
+  );
+  heartbeat();
+  return () => {
+    clearInterval(parkedTimer);
+    navigator.geolocation.clearWatch(watchId);
+  };
+}
+
+/** Open turn-by-turn navigation to a point: the Google Maps app on phones, the website elsewhere. */
+export function navigateTo(lat, lng) {
+  const url = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
+  window.open(url, "_blank", "noopener");
+}

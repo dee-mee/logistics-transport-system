@@ -112,3 +112,29 @@ class NotificationPreference(models.Model):
 
     def __str__(self):
         return f"Notification preferences for {self.user.username}"
+
+class PushDevice(models.Model):
+    """A browser or phone that has agreed to receive push notifications for a user.
+
+    `token` is a Firebase registration token for the phone app (android/ios), or the
+    JSON Web Push subscription a browser hands out (web).
+    """
+
+    class Platform(models.TextChoices):
+        WEB = "web", "Browser"
+        ANDROID = "android", "Android app"
+        IOS = "ios", "iOS app"
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='push_devices')
+    platform = models.CharField(max_length=10, choices=Platform.choices)
+    token = models.TextField()
+    token_hash = models.CharField(max_length=64, unique=True, help_text="sha256 of token, for de-duplication")
+    user_agent = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_seen_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['user', 'platform'])]
+
+    def __str__(self):
+        return f"{self.get_platform_display()} for {self.user}"

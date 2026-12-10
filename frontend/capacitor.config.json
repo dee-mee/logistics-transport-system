@@ -1,0 +1,13 @@
+{
+  "appId": "com.ascenttransport.driver",
+  "appName": "Ascent Driver",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}

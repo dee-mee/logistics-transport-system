@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { Bell, Lock, Globe, Moon, Sun, Monitor } from 'lucide-react';
+import PriceListSettings from '../components/PriceListSettings';
+import { useAuth } from '../context/AuthContext';
+import { roleOf } from '../utils/role';
 
 function Settings() {
+  const { user } = useAuth();
+  const role = roleOf(user);
   const [theme, setTheme] = useState('light');
   const [notifications, setNotifications] = useState({
     email: true,
@@ -17,6 +22,10 @@ function Settings() {
       </div>
 
       <div className="space-y-6">
+        {['owner', 'admin', 'manager', 'dispatcher'].includes(role) && (
+          <PriceListSettings canEdit={['owner', 'admin'].includes(role)} />
+        )}
+
         {/* Theme Settings */}
         <div className="bg-white shadow-card rounded-lg p-6">
           <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">

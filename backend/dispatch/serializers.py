@@ -11,6 +11,11 @@ class TripStopSerializer(serializers.ModelSerializer):
     dropoff_contact_phone = serializers.CharField(source="shipment.dropoff_contact_phone", read_only=True)
     cargo_description = serializers.CharField(source="shipment.cargo_description", read_only=True)
     recipient_name = serializers.CharField(source="shipment.recipient_name", read_only=True)
+    # Where the stop is, so the driver app can open turn-by-turn navigation
+    pickup_lat = serializers.DecimalField(source="shipment.pickup_lat", max_digits=9, decimal_places=6, read_only=True)
+    pickup_lng = serializers.DecimalField(source="shipment.pickup_lng", max_digits=9, decimal_places=6, read_only=True)
+    dropoff_lat = serializers.DecimalField(source="shipment.dropoff_lat", max_digits=9, decimal_places=6, read_only=True)
+    dropoff_lng = serializers.DecimalField(source="shipment.dropoff_lng", max_digits=9, decimal_places=6, read_only=True)
 
     class Meta:
         model = TripStop

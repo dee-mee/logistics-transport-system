@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { AlertTriangle, Clock, MapPin, Wrench } from 'lucide-react';
 import client from '../api/client';
 import LocationMapModal, { LocationLink } from '../components/LocationMapModal';
+import { useLiveEvent } from '../realtime/socket';
 
 const AlertCard = ({ alert, onShowLocation }) => {
   const getSeverityColor = (severity) => {
@@ -58,9 +59,12 @@ const Alerts = () => {
     fetchAlerts();
   }, []);
 
-  const fetchAlerts = async () => {
+  // A new or updated alert anywhere in the fleet refreshes the list straight away
+  useLiveEvent('alert', () => fetchAlerts({ quiet: true }));
+
+  const fetchAlerts = async ({ quiet = false } = {}) => {
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       setError(null);
       const response = await client.get('/dashboard/metrics/alerts/');
       setAlerts(response.data || []);
@@ -81,7 +85,7 @@ const Alerts = () => {
           <p className="text-sm text-gray-600">Active system alerts and notifications</p>
         </div>
         <button
-          onClick={fetchAlerts}
+          onClick={() => fetchAlerts()}
           className="px-4 py-2 bg-teal text-white rounded-lg text-sm font-medium hover:bg-teal/90 transition-colors flex items-center gap-2"
         >
           <Clock size={16} />
@@ -99,7 +103,7 @@ const Alerts = () => {
           <h3 className="text-lg font-medium text-gray-800 mb-2">Error Loading Alerts</h3>
           <p className="text-sm text-gray-600 mb-4">{error}</p>
           <button
-            onClick={fetchAlerts}
+            onClick={() => fetchAlerts()}
             className="px-4 py-2 bg-teal text-white rounded-lg text-sm font-medium hover:bg-teal/90"
           >
             Retry

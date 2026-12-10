@@ -1,4 +1,8 @@
+import json
+
 from rest_framework import viewsets, permissions, status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.views import APIView
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
@@ -73,3 +77,60 @@ class NotificationPreferenceViewSet(viewsets.ModelViewSet):
                 serializer.save()
                 return Response(serializer.data)
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class PushDeviceView(APIView):
+    """Register (POST) or forget (DELETE) this browser/phone for push notifications.
+
+    POST {"platform": "web"|"android"|"ios", "token": "<FCM token or Web Push subscription JSON>"}
+    DELETE {"token": "..."}
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from . import push
+        from django.conf import settings
+        return Response({
+            'web_push_public_key': settings.WEB_PUSH_VAPID_PUBLIC_KEY if push.web_push_enabled() else None,
+            'fcm_enabled': push.fcm_enabled(),
+        })
+
+    def post(self, request):
+        from . import push
+        from .models import PushDevice
+
+        platform = request.data.get('platform')
+        token = request.data.get('token')
+        if isinstance(token, dict):
+            token = json.dumps(token)
+        if platform not in PushDevice.Platform.values or not isinstance(token, str) or not 10 <= len(token) <= 4096:
+            return Response({'error': 'platform and token are required'}, status=status.HTTP_400_BAD_REQUEST)
+        if platform == PushDevice.Platform.WEB:
+            try:
+                subscription = json.loads(token)
+                assert subscription['endpoint'].startswith('https://') and subscription['keys']['p256dh']
+            except (ValueError, KeyError, TypeError, AssertionError):
+                return Response({'error': 'token must be a Web Push subscription'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # A device belongs to whoever signed in on it last
+        device, created = PushDevice.objects.update_or_create(
+            token_hash=push.token_hash(token),
+            defaults={
+                'user': request.user, 'platform': platform, 'token': token,
+                'user_agent': request.META.get('HTTP_USER_AGENT', '')[:255],
+            },
+        )
+        return Response({'id': device.id, 'created': created},
+                        status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+    def delete(self, request):
+        from . import push
+        from .models import PushDevice
+
+        token = request.data.get('token')
+        if isinstance(token, dict):
+            token = json.dumps(token)
+        if not isinstance(token, str):
+            return Response({'error': 'token is required'}, status=status.HTTP_400_BAD_REQUEST)
+        PushDevice.objects.filter(user=request.user, token_hash=push.token_hash(token)).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

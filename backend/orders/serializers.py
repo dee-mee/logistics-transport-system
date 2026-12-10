@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import Customer, Shipment
+from .models import Customer, PriceList, Shipment, ShipmentMessage
 
 
 class CustomerSerializer(serializers.ModelSerializer):
@@ -61,6 +61,7 @@ class ShipmentSerializer(serializers.ModelSerializer):
     driver_name = serializers.SerializerMethodField()
     driver_details = serializers.SerializerMethodField()
     vehicle_plate = serializers.CharField(source="vehicle.plate_number", read_only=True)
+    customer_phone = serializers.CharField(source="customer.contact_phone", read_only=True, default="")
 
     class Meta:
         model = Shipment
@@ -69,7 +70,11 @@ class ShipmentSerializer(serializers.ModelSerializer):
             "tracking_code", "organization", "driver", "vehicle",
             "delivered_at", "recipient_name", "pod_signature", "pod_photo",
             "delivery_notes", "failure_reason",
+            # set by the system: quote at booking, M-Pesa, the customer's rating endpoint
+            "quote", "distance_km", "payment_status", "paid_at", "rating", "rating_comment", "rated_at",
         ]
+        # Customers book for themselves; staff must name the customer (checked in the view)
+        extra_kwargs = {"customer": {"required": False}}
 
     def get_eta(self, obj):
         if not self.context.get('include_eta'):
@@ -105,3 +110,37 @@ class ShipmentSerializer(serializers.ModelSerializer):
             return None
         except Exception:
             return None
+
+
+class PriceListSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PriceList
+        exclude = ['id', 'organization']
+        read_only_fields = ['updated_at']
+
+    def validate(self, attrs):
+        for field, value in attrs.items():
+            if field != 'currency' and value is not None and value < 0:
+                raise serializers.ValidationError({field: 'Cannot be negative'})
+        for field in ('express_multiplier', 'urgent_multiplier'):
+            if field in attrs and attrs[field] < 1:
+                raise serializers.ValidationError({field: 'A priority multiplier must be at least 1'})
+        return attrs
+
+
+class ShipmentMessageSerializer(serializers.ModelSerializer):
+    sender_name = serializers.SerializerMethodField()
+    mine = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ShipmentMessage
+        fields = ['id', 'shipment', 'sender_name', 'sender_role', 'body', 'created_at', 'mine']
+
+    def get_sender_name(self, obj):
+        if obj.sender is None:
+            return 'Deleted user'
+        return obj.sender.get_full_name() or obj.sender.username
+
+    def get_mine(self, obj):
+        request = self.context.get('request')
+        return bool(request and obj.sender_id == request.user.id)

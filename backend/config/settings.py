@@ -41,6 +41,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # Application definition
 
 INSTALLED_APPS = [
+    'daphne',  # first, so `runserver` serves WebSockets too
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -69,6 +70,9 @@ INSTALLED_APPS = [
     'notifications',
     'documents',
     'reports',
+    'channels',
+    'realtime',
+    'payments',
 ]
 
 MIDDLEWARE = [
@@ -133,7 +137,41 @@ CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS', default=[
     'http://127.0.0.1:5173',
     'http://localhost:5174',
     'http://127.0.0.1:5174',
+    # The driver phone app (Capacitor) loads the web app from these origins
+    'https://localhost',
+    'capacitor://localhost',
 ])
+
+# Real-time updates (WebSockets via Django Channels, fanned out through Redis)
+ASGI_APPLICATION = 'config.asgi.application'
+CHANNEL_LAYERS = {
+    'default': {
+        'BACKEND': 'channels_redis.core.RedisChannelLayer',
+        'CONFIG': {'hosts': [env('CHANNELS_REDIS_URL', default=env('REDIS_URL', default='redis://localhost:6379/0'))]},
+    },
+}
+# Pages allowed to open a WebSocket: the web app plus the Capacitor phone app's own origins
+WEBSOCKET_ALLOWED_ORIGINS = list(dict.fromkeys(
+    CORS_ALLOWED_ORIGINS + env.list('WEBSOCKET_EXTRA_ORIGINS', default=['capacitor://localhost', 'https://localhost'])
+))
+
+# Push notifications. Browsers: generate a key pair with `python manage.py generate_vapid_keys`.
+# Phone app: download a Firebase service-account JSON and point FIREBASE_CREDENTIALS_FILE at it.
+WEB_PUSH_VAPID_PUBLIC_KEY = env('WEB_PUSH_VAPID_PUBLIC_KEY', default='')
+WEB_PUSH_VAPID_PRIVATE_KEY = env('WEB_PUSH_VAPID_PRIVATE_KEY', default='')
+WEB_PUSH_CONTACT = env('WEB_PUSH_CONTACT', default='mailto:admin@localhost')  # shown to push services if they need to reach you
+FIREBASE_CREDENTIALS_FILE = env('FIREBASE_CREDENTIALS_FILE', default='')
+
+# M-Pesa (Safaricom Daraja, STK Push). Payments stay switched off until all of these are set.
+MPESA_ENVIRONMENT = env('MPESA_ENVIRONMENT', default='sandbox')
+MPESA_CONSUMER_KEY = env('MPESA_CONSUMER_KEY', default='')
+MPESA_CONSUMER_SECRET = env('MPESA_CONSUMER_SECRET', default='')
+MPESA_SHORTCODE = env('MPESA_SHORTCODE', default='')
+MPESA_PASSKEY = env('MPESA_PASSKEY', default='')
+MPESA_TRANSACTION_TYPE = env('MPESA_TRANSACTION_TYPE', default='CustomerPayBillOnline')
+MPESA_PARTY_B = env('MPESA_PARTY_B', default='')
+MPESA_CALLBACK_BASE_URL = env('MPESA_CALLBACK_BASE_URL', default='')
+MPESA_CALLBACK_TOKEN = env('MPESA_CALLBACK_TOKEN', default='')
 
 # Security Settings
 SECURE_SSL_REDIRECT = env.bool('SECURE_SSL_REDIRECT', default=False)
@@ -304,6 +342,7 @@ USE_TZ = True
 STATIC_URL = 'static/'
 
 if TESTING:
+    CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}
     PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
     CELERY_TASK_ALWAYS_EAGER = True
     EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'

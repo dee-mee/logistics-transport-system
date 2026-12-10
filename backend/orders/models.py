@@ -62,6 +62,23 @@ class Shipment(models.Model):
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
 
     price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    # How the price was worked out (distance, weight, priority...), from orders.pricing
+    quote = models.JSONField(null=True, blank=True)
+    distance_km = models.DecimalField(max_digits=8, decimal_places=1, null=True, blank=True,
+                                      help_text="Road distance pickup to drop-off for a truck")
+
+    class PaymentStatus(models.TextChoices):
+        UNPAID = "unpaid", "Unpaid"
+        PENDING = "pending", "Payment pending"
+        PAID = "paid", "Paid"
+
+    payment_status = models.CharField(max_length=10, choices=PaymentStatus.choices, default=PaymentStatus.UNPAID)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    # Customer's rating of the delivery, once it's done
+    rating = models.PositiveSmallIntegerField(null=True, blank=True)
+    rating_comment = models.CharField(max_length=500, blank=True)
+    rated_at = models.DateTimeField(null=True, blank=True)
     notes = models.TextField(blank=True)
 
     # Proof of delivery, captured by the driver at the dropoff stop
@@ -82,3 +99,41 @@ class Shipment(models.Model):
 
     def __str__(self):
         return self.tracking_code
+
+
+
+class PriceList(models.Model):
+    """How an organization prices a delivery. One per organization; defaults suit Kenyan road freight.
+
+    price = base_fee + per_km * km + per_tonne_km * tonnes * km, at least minimum_charge,
+            times the priority multiplier, plus VAT.
+    """
+    organization = models.OneToOneField('organizations.Organization', on_delete=models.CASCADE, related_name='price_list')
+    currency = models.CharField(max_length=3, default='KES')
+    base_fee = models.DecimalField(max_digits=10, decimal_places=2, default=1500)
+    per_km = models.DecimalField(max_digits=8, decimal_places=2, default=100)
+    per_tonne_km = models.DecimalField(max_digits=8, decimal_places=2, default=8)
+    minimum_charge = models.DecimalField(max_digits=10, decimal_places=2, default=2500)
+    express_multiplier = models.DecimalField(max_digits=4, decimal_places=2, default=1.25)
+    urgent_multiplier = models.DecimalField(max_digits=4, decimal_places=2, default=1.5)
+    vat_percent = models.DecimalField(max_digits=5, decimal_places=2, default=16)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Price list for {self.organization}"
+
+
+class ShipmentMessage(models.Model):
+    """Chat on a shipment between the customer, dispatch and the driver."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    shipment = models.ForeignKey(Shipment, on_delete=models.CASCADE, related_name='messages')
+    sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='shipment_messages')
+    sender_role = models.CharField(max_length=20, blank=True)
+    body = models.TextField(max_length=2000)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at']
+
+    def __str__(self):
+        return f"{self.sender} on {self.shipment}: {self.body[:40]}"

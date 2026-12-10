@@ -2,11 +2,14 @@ from rest_framework import viewsets, filters, status
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.views import APIView
 from django_filters.rest_framework import DjangoFilterBackend
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from .models import Customer, Shipment
-from .serializers import CustomerSerializer, ShipmentSerializer
+from .models import Customer, PriceList, Shipment, ShipmentMessage
+from .serializers import CustomerSerializer, PriceListSerializer, ShipmentMessageSerializer, ShipmentSerializer
+from . import pricing
 from dispatch import lifecycle
 from permissions.permissions import HasModuleAccess, get_org_role
 from permissions.models import PermissionGroup, RolePermission
@@ -55,7 +58,15 @@ class ShipmentViewSet(viewsets.ModelViewSet):
     serializer_class = ShipmentSerializer
     queryset = Shipment.objects.all()
     # Drivers may start their own shipment (object permissions limit them to it)
-    action_access = {'start_tracking': RolePermission.AccessLevel.VIEW}
+    # Drivers may start their own shipment; customers book, rate and chat about their own.
+    # (Object permissions and the actions themselves limit each to their own shipments.)
+    action_access = {
+        'start_tracking': RolePermission.AccessLevel.VIEW,
+        'quote': RolePermission.AccessLevel.VIEW,
+        'book': RolePermission.AccessLevel.VIEW,
+        'rate': RolePermission.AccessLevel.VIEW,
+        'messages': RolePermission.AccessLevel.VIEW,
+    }
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
@@ -96,12 +107,17 @@ class ShipmentViewSet(viewsets.ModelViewSet):
             customer = Customer.objects.filter(user=user, organization=org).first()
             if customer is None:
                 raise ValidationError({'customer': 'Your account has no customer profile in this organization'})
-        elif customer is not None and customer.organization_id != org.id:
+        elif customer is None:
+            raise ValidationError({'customer': 'Choose the customer for this shipment'})
+        elif customer.organization_id != org.id:
             raise ValidationError({'customer': 'Customer does not belong to your organization'})
-        shipment = serializer.save(organization=org, customer=customer, status=Shipment.Status.PENDING)
+        extra = _priced(org, serializer.validated_data, keep_price=get_org_role(user) != 'customer')
+        shipment = serializer.save(organization=org, customer=customer, status=Shipment.Status.PENDING, **extra)
         lifecycle.record_event(shipment, shipment.status, "Order created", shipment.pickup_lat, shipment.pickup_lng)
 
     def perform_update(self, serializer):
+        if get_org_role(self.request.user) == 'customer':
+            serializer.validated_data.pop('price', None)  # the price comes from the quote
         shipment = serializer.instance
         old_status = shipment.status
         new_status = serializer.validated_data.get('status', old_status)
@@ -203,3 +219,144 @@ class ShipmentViewSet(viewsets.ModelViewSet):
         except lifecycle.DispatchError as e:
             return Response(e.as_response_data(), status=status.HTTP_400_BAD_REQUEST)
         return Response(ShipmentSerializer(shipment, context={'request': request}).data)
+
+    # ---- quotes and booking ------------------------------------------------------
+
+    @action(detail=False, methods=['post'])
+    def quote(self, request):
+        """Instant price: {pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, weight_kg, priority}."""
+        try:
+            pickup, dropoff, weight, priority = _quote_input(request.data)
+        except ValueError as e:
+            return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(pricing.quote(request.user.current_organization, pickup, dropoff, weight, priority))
+
+    @action(detail=False, methods=['post'])
+    def book(self, request):
+        """A customer books a delivery at the quoted price (staff with order edit rights may too)."""
+        if get_org_role(request.user) not in ('customer', 'owner', 'admin', 'dispatcher'):
+            return Response({'error': 'Only customers and dispatch can book deliveries'}, status=status.HTTP_403_FORBIDDEN)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            _quote_input(request.data)
+        except ValueError as e:
+            return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        self.perform_create(serializer)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    # ---- dispatch ------------------------------------------------------------------
+
+    @action(detail=True, methods=['get'])
+    def suggest_drivers(self, request, pk=None):
+        """Drivers who could take this shipment now, quickest to the pickup first."""
+        from .assignment import suggest_drivers
+        shipment = self.get_object()
+        if get_org_role(request.user) in ('customer', 'driver'):
+            return Response({'error': 'Not available for your role'}, status=status.HTTP_403_FORBIDDEN)
+        return Response(suggest_drivers(shipment))
+
+    # ---- after delivery --------------------------------------------------------------
+
+    @action(detail=True, methods=['post'])
+    def rate(self, request, pk=None):
+        """The customer rates a delivered shipment once: {rating: 1-5, comment}."""
+        shipment = self.get_object()
+        if shipment.customer.user_id != request.user.id:
+            return Response({'error': 'Only the customer can rate this delivery'}, status=status.HTTP_403_FORBIDDEN)
+        if shipment.status != Shipment.Status.DELIVERED:
+            return Response({'error': 'You can rate a delivery once it has arrived'}, status=status.HTTP_400_BAD_REQUEST)
+        if shipment.rating is not None:
+            return Response({'error': 'You have already rated this delivery'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            rating = int(request.data.get('rating'))
+        except (TypeError, ValueError):
+            rating = 0
+        if not 1 <= rating <= 5:
+            return Response({'error': 'rating must be 1 to 5'}, status=status.HTTP_400_BAD_REQUEST)
+        shipment.rating = rating
+        shipment.rating_comment = (request.data.get('comment') or '')[:500]
+        shipment.rated_at = timezone.now()
+        shipment.save(update_fields=['rating', 'rating_comment', 'rated_at', 'updated_at'])
+        return Response(ShipmentSerializer(shipment, context={'request': request}).data)
+
+    # ---- chat ----------------------------------------------------------------------
+
+    @action(detail=True, methods=['get', 'post'])
+    def messages(self, request, pk=None):
+        """Chat about one shipment between its customer, its driver and dispatch."""
+        shipment = self.get_object()  # the queryset already limits drivers/customers to their own
+        if request.method == 'GET':
+            rows = shipment.messages.select_related('sender')
+            return Response(ShipmentMessageSerializer(rows, many=True, context={'request': request}).data)
+
+        body = (request.data.get('body') or '').strip()
+        if not body:
+            return Response({'error': 'Message is empty'}, status=status.HTTP_400_BAD_REQUEST)
+        if shipment.status in (Shipment.Status.CANCELLED,) or (
+            shipment.status == Shipment.Status.DELIVERED and shipment.delivered_at
+            and timezone.now() - shipment.delivered_at > timezone.timedelta(days=7)
+        ):
+            return Response({'error': 'This conversation is closed'}, status=status.HTTP_400_BAD_REQUEST)
+        message = ShipmentMessage.objects.create(
+            shipment=shipment, sender=request.user, sender_role=get_org_role(request.user) or '', body=body[:2000],
+        )
+        from .chat import message_sent
+        message_sent(message)
+        return Response(ShipmentMessageSerializer(message, context={'request': request}).data, status=status.HTTP_201_CREATED)
+
+
+def _quote_input(data):
+    """Validate quote/booking fields; raises ValueError with a readable message."""
+    try:
+        pickup = (float(data.get('pickup_lat')), float(data.get('pickup_lng')))
+        dropoff = (float(data.get('dropoff_lat')), float(data.get('dropoff_lng')))
+    except (TypeError, ValueError):
+        raise ValueError('Pick both the pickup and drop-off locations')
+    for lat, lng in (pickup, dropoff):
+        if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+            raise ValueError('Coordinates are out of range')
+    try:
+        weight = float(data.get('weight_kg') or 0)
+    except (TypeError, ValueError):
+        raise ValueError('weight_kg must be a number')
+    if weight < 0 or weight > float(pricing.MAX_WEIGHT_KG):
+        raise ValueError(f'Weight must be between 0 and {pricing.MAX_WEIGHT_KG:.0f} kg')
+    priority = data.get('priority') or 'standard'
+    if priority not in Shipment.Priority.values:
+        raise ValueError('Unknown priority')
+    return pickup, dropoff, weight, priority
+
+
+def _priced(organization, data, keep_price):
+    """Quote fields for a new shipment. Staff may set their own price; customers get the quote."""
+    if data.get('pickup_lat') is None or data.get('dropoff_lat') is None:
+        return {}
+    q = pricing.quote(
+        organization,
+        (float(data['pickup_lat']), float(data['pickup_lng'])),
+        (float(data['dropoff_lat']), float(data['dropoff_lng'])),
+        data.get('weight_kg') or 0,
+        data.get('priority') or 'standard',
+    )
+    extra = {'quote': q, 'distance_km': q['distance_km']}
+    if not (keep_price and data.get('price') is not None):
+        extra['price'] = q['total']
+    return extra
+
+
+class PriceListView(APIView):
+    """GET the organization's price list (anyone in it); PATCH it (owners and admins)."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(PriceListSerializer(pricing.price_list_for(request.user.current_organization)).data)
+
+    def patch(self, request):
+        if get_org_role(request.user) not in ('owner', 'admin'):
+            return Response({'error': 'Only owners and admins can change prices'}, status=status.HTTP_403_FORBIDDEN)
+        price_list = pricing.price_list_for(request.user.current_organization)
+        serializer = PriceListSerializer(price_list, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)

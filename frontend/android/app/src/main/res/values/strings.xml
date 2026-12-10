@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Ascent Driver</string>
+    <string name="title_activity_main">Ascent Driver</string>
+    <string name="package_name">com.ascenttransport.driver</string>
+    <string name="custom_url_scheme">com.ascenttransport.driver</string>
+    <!-- Shown on the persistent notification while live location sharing is on -->
+    <string name="capacitor_background_geolocation_notification_channel_name">Live location sharing</string>
+</resources>

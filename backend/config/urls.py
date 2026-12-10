@@ -18,6 +18,7 @@ urlpatterns = [
     path("api/notifications/", include("notifications.urls")),
     path("api/documents/", include("documents.urls")),
     path("api/reports/", include("reports.urls")),
+    path("api/payments/", include("payments.urls")),
 ]
 
 # Serve media files in development

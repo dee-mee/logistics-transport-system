@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { MapPin, Siren, Radio, Gauge } from "lucide-react";
 import client from "../api/client";
 import { apiError, currentPosition } from "../utils/role";
+import { startLocationSharing } from "../native/locationTracker";
 
-const SHARE_INTERVAL_MS = 2 * 60 * 1000;
 const SHARE_KEY = "wb_share_location";
 
 function readShare() {
@@ -14,8 +14,8 @@ function readShare() {
   }
 }
 
-// Driver controls: one-off location report (with optional odometer), automatic
-// location sharing every couple of minutes, and the SOS button.
+// Driver controls: one-off location report (with optional odometer), live location
+// sharing (every ~15 s while moving, 2 min while parked), and the SOS button.
 export default function DriverToolbar({ onReported }) {
   const [sharing, setSharing] = useState(readShare);
   const [lastShared, setLastShared] = useState(null);
@@ -24,7 +24,7 @@ export default function DriverToolbar({ onReported }) {
   const [showOdo, setShowOdo] = useState(false);
   const [sos, setSos] = useState("idle"); // idle | confirm | sending | sent
   const [message, setMessage] = useState("");
-  const timer = useRef(null);
+  const stopSharing = useRef(null);
 
   async function report(extra = {}, quiet = false) {
     const pos = await currentPosition();
@@ -50,12 +50,20 @@ export default function DriverToolbar({ onReported }) {
     } catch {
       /* storage unavailable: sharing just won't be remembered */
     }
-    clearInterval(timer.current);
-    if (sharing) {
-      report({}, true);
-      timer.current = setInterval(() => report({}, true), SHARE_INTERVAL_MS);
-    }
-    return () => clearInterval(timer.current);
+    if (!sharing) return;
+    let cancelled = false;
+    startLocationSharing({
+      onSent: setLastShared, // dispatch sees it live; no need to reload this page each time
+      onError: (err) => setMessage(err?.message || "Location sharing hit a problem."),
+    }).then((stop) => {
+      if (cancelled) stop();
+      else stopSharing.current = stop;
+    });
+    return () => {
+      cancelled = true;
+      stopSharing.current?.();
+      stopSharing.current = null;
+    };
   }, [sharing]);
 
   async function manualReport(e) {

@@ -5,6 +5,16 @@ import "leaflet/dist/leaflet.css";
 import { Truck, Search, CheckCircle2, Circle, PackageX } from "lucide-react";
 import client from "../api/client";
 import { formatDuration, formatEta } from "../utils/role";
+import L from "leaflet";
+import AnimatedMarker from "../components/AnimatedMarker";
+import { trackingSocket } from "../realtime/socket";
+
+const truckIcon = L.divIcon({
+  className: "",
+  html: '<div style="background:#1e3a8a;color:#fff;width:34px;height:34px;border-radius:9999px;display:flex;align-items:center;justify-content:center;font-size:18px;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35)">🚚</div>',
+  iconSize: [34, 34],
+  iconAnchor: [17, 17],
+});
 
 const STEPS = [
   { key: "pending", label: "Order received" },
@@ -33,6 +43,7 @@ export default function TrackShipment() {
   const { code } = useParams();
   const [data, setData] = useState(null);
   const [state, setState] = useState(code ? "loading" : "idle");
+  const [live, setLive] = useState(false);
 
   useEffect(() => {
     if (!code) return;
@@ -43,8 +54,17 @@ export default function TrackShipment() {
         .then((res) => { if (!cancelled) { setData(res.data); setState("ok"); } })
         .catch((err) => { if (!cancelled) setState(err.response?.status === 404 ? "missing" : "error"); });
     load();
-    const timer = setInterval(load, 60000);
-    return () => { cancelled = true; clearInterval(timer); };
+    // The truck's position and ETA arrive live; the slow refresh keeps the history current
+    const timer = setInterval(load, 120000);
+    const socket = trackingSocket(code);
+    socket.on("shipment.location", (update) => !cancelled && setData((d) => (d ? { ...d, ...update } : d)));
+    socket.on("shipment.status", (update) => {
+      if (cancelled) return;
+      setData((d) => (d ? { ...d, ...update } : d));
+      load(); // pick up the new history entry
+    });
+    const stopStatus = socket.onStatus((s) => !cancelled && setLive(s === "live"));
+    return () => { cancelled = true; clearInterval(timer); stopStatus(); socket.close(); };
   }, [code]);
 
   const rank = data ? RANK[data.status] : -1;
@@ -83,6 +103,11 @@ export default function TrackShipment() {
                   <p className="text-xs text-ink-700/50 uppercase tracking-wide">Shipment</p>
                   <h1 className="font-display text-xl font-semibold text-ink">{data.tracking_code}</h1>
                 </div>
+                {data.status === "in_transit" && live && (
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-teal ml-auto">
+                    <span className="w-2 h-2 rounded-full bg-teal animate-pulse" /> Live
+                  </span>
+                )}
                 <span className={`px-3 py-1 rounded-full text-sm font-medium ${terminalBad ? "bg-rust-light text-rust" : data.status === "delivered" ? "bg-teal-light text-teal" : "bg-amber-light text-amber"}`}>
                   {data.status_display}
                 </span>
@@ -132,9 +157,9 @@ export default function TrackShipment() {
                   {pickup && <CircleMarker center={pickup} radius={8} pathOptions={{ color: "#D97706", fillOpacity: 1 }}><Tooltip>Pickup</Tooltip></CircleMarker>}
                   {dropoff && <CircleMarker center={dropoff} radius={8} pathOptions={{ color: "#0F766E", fillOpacity: 1 }}><Tooltip>Destination</Tooltip></CircleMarker>}
                   {current && (
-                    <CircleMarker center={current} radius={10} pathOptions={{ color: "#1e3a8a", fillColor: "#3b82f6", fillOpacity: 1 }}>
-                      <Tooltip permanent>Your shipment</Tooltip>
-                    </CircleMarker>
+                    <AnimatedMarker position={current} icon={truckIcon}>
+                      <Tooltip permanent direction="top" offset={[0, -16]}>Your shipment</Tooltip>
+                    </AnimatedMarker>
                   )}
                 </MapContainer>
               </section>

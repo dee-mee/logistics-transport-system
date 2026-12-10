@@ -59,7 +59,10 @@ class NotificationService:
             )
             
             # Send based on channel
-            if channel == Notification.Channel.EMAIL:
+            if channel == Notification.Channel.IN_APP:
+                from .push import push_notification
+                push_notification(notification)  # also to the user's phone/browser, if registered
+            elif channel == Notification.Channel.EMAIL:
                 try:
                     send_email_notification.delay(notification.id)
                 except Exception as e:
