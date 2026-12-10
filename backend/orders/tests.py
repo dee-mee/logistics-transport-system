@@ -290,3 +290,22 @@ class CustomerPhoneScreenTests(APITestCase):
                                            lat=Decimal('-1.251000'), lng=Decimal('36.851000'), heading_deg=Decimal('135.0'))
         public = self.client.get(f'/api/tracking/track/{self.shipment.tracking_code}/').data
         self.assertEqual(public['current_location']['heading'], 135.0)
+
+
+class NearbyTrucksTests(APITestCase):
+    def test_customers_see_free_recent_trucks_roughly_and_anonymously(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        org = make_org()
+        customer_user = make_user(org, 'customer')
+        free = make_vehicle(org)
+        busy = make_vehicle(org)
+        stale = make_vehicle(org)
+        make_shipment(org, vehicle=busy, status=Shipment.Status.IN_TRANSIT)
+        VehicleLocationPing.objects.create(organization=org, vehicle=free, lat=Decimal('-1.286412'), lng=Decimal('36.817234'), heading_deg=Decimal('92'))
+        VehicleLocationPing.objects.create(organization=org, vehicle=busy, lat=Decimal('-1.300000'), lng=Decimal('36.800000'))
+        old = VehicleLocationPing.objects.create(organization=org, vehicle=stale, lat=Decimal('-1.310000'), lng=Decimal('36.810000'))
+        VehicleLocationPing.objects.filter(pk=old.pk).update(recorded_at=timezone.now() - timedelta(hours=2))
+
+        trucks = client_for(customer_user).get('/api/orders/shipments/nearby_trucks/').data['trucks']
+        self.assertEqual(trucks, [{'lat': -1.286, 'lng': 36.817, 'heading': 90}])

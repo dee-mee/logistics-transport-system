@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  Menu, X, Search, MapPin, Phone, MessageCircle, ChevronLeft, ChevronRight, Star, Package, Monitor, LogOut, Bell, Loader2, Truck, Check,
+  Search, MapPin, Phone, MessageCircle, ChevronLeft, ChevronRight, Star, Package, Bell, Loader2, Truck, Check, Home, ReceiptText, CircleUser,
 } from "lucide-react";
 import client from "../api/client";
 import LiveAlerts from "../components/LiveAlerts";
@@ -11,6 +11,9 @@ import RateDelivery from "../components/RateDelivery";
 import QuoteBreakdown from "../components/QuoteBreakdown";
 import MapCanvas from "../components/mobile/MapCanvas";
 import BottomSheet from "../components/mobile/BottomSheet";
+import TabBar, { TAB_BAR_H, useUnreadCount } from "../components/mobile/TabBar";
+import PhoneInbox from "../components/mobile/PhoneInbox";
+import PhoneAccount from "../components/mobile/PhoneAccount";
 import { useAuth } from "../context/AuthContext";
 import { apiError, currentPosition, formatDuration } from "../utils/role";
 import { fetchTruckRouteInfo } from "../utils/routing";
@@ -134,14 +137,15 @@ function PlaceSearch({ title, onPick, onClose, allowCurrent }) {
 // Phone screen for customers: book a delivery like ordering a ride (where from, where to,
 // see the price, book), then follow the truck on the map with the driver one tap away.
 export default function CustomerHome() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const [shipments, setShipments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [current, setCurrent] = useState(null); // full shipment (with eta) being followed
   const [mode, setMode] = useState("home"); // home | book
   const [expanded, setExpanded] = useState(false);
   const [sheetHeight, setSheetHeight] = useState(0);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [tab, setTab] = useState("home"); // home | activity | inbox | account
+  const [unread, refreshUnread] = useUnreadCount();
   const [chatOpen, setChatOpen] = useState(false);
   const [error, setError] = useState("");
 
@@ -159,10 +163,12 @@ export default function CustomerHome() {
   const [preview, setPreview] = useState(null); // road route for the booking
 
   const [truckRoute, setTruckRoute] = useState(null);
+  const [nearby, setNearby] = useState([]); // free trucks around, for the home/booking map
+  const [you, setYou] = useState(null);
 
   const load = useCallback(async () => {
     try {
-      const res = await client.get("/orders/shipments/", { params: { ordering: "-created_at", page_size: 20 } });
+      const res = await client.get("/orders/shipments/", { params: { ordering: "-created_at", page_size: 20, include_delivered: true } });
       const rows = res.data.results ?? res.data;
       setShipments(rows);
       setError("");
@@ -226,6 +232,32 @@ export default function CustomerHome() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [truckKey]);
 
+  // Free trucks nearby (rough positions), while no delivery of theirs is on screen
+  const showNearby = !current;
+  useEffect(() => {
+    if (!showNearby) return;
+    let cancelled = false;
+    const get = () => client.get("/orders/shipments/nearby_trucks/")
+      .then((r) => !cancelled && setNearby(r.data.trucks || []))
+      .catch(() => {});
+    get();
+    const t = setInterval(get, 30000);
+    return () => { cancelled = true; clearInterval(t); };
+  }, [showNearby]);
+
+  // Where the customer is, only if they've already allowed location (no prompt just for this)
+  useEffect(() => {
+    if (!navigator.permissions || !navigator.geolocation || window.isSecureContext === false) return;
+    navigator.permissions.query({ name: "geolocation" }).then((st) => {
+      if (st.state !== "granted") return;
+      navigator.geolocation.getCurrentPosition(
+        (p) => setYou({ lat: p.coords.latitude, lng: p.coords.longitude }),
+        () => {},
+        { maximumAge: 120000, timeout: 10000 }
+      );
+    }).catch(() => {});
+  }, []);
+
   // Booking: price and route as soon as both places are chosen
   useEffect(() => {
     if (!pickup || !dropoff) { setQuote(null); setPreview(null); return; }
@@ -266,10 +298,12 @@ export default function CustomerHome() {
   }
 
   const pins = useMemo(() => {
+    const around = nearby.map((t, i) => ({ id: `n${i}`, kind: "truck", lat: t.lat, lng: t.lng, heading: t.heading }));
     if (mode === "book") {
-      return [pickup && { id: "p", kind: "pickup", ...pickup }, dropoff && { id: "d", kind: "dropoff", ...dropoff }].filter(Boolean);
+      const chosen = [pickup && { id: "p", kind: "pickup", ...pickup }, dropoff && { id: "d", kind: "dropoff", ...dropoff }].filter(Boolean);
+      return chosen.length ? chosen : [...around, you && { id: "you", kind: "you", ...you }].filter(Boolean);
     }
-    if (!current) return [];
+    if (!current) return [...around, you && { id: "you", kind: "you", ...you }].filter(Boolean);
     const list = [];
     if (current.status !== "in_transit" && current.status !== "delivered") list.push({ id: "p", kind: "pickup", lat: current.pickup_lat, lng: current.pickup_lng });
     list.push({ id: "d", kind: "dropoff", lat: current.dropoff_lat, lng: current.dropoff_lng });
@@ -280,36 +314,33 @@ export default function CustomerHome() {
       list.push({ id: "truck", kind: "truck", lat: truck.lat, lng: truck.lng, heading });
     }
     return list;
-  }, [mode, pickup, dropoff, current, truck, truckRoute]);
+  }, [mode, pickup, dropoff, current, truck, truckRoute, nearby, you]);
 
   const route = mode === "book" ? preview : truckRoute;
-  const fitKey = mode === "book" ? `b-${pickup?.lat}-${dropoff?.lat}` : `s-${current?.id}-${current?.status}-${!!truck}`;
+  const fitKey = mode === "book"
+    ? `b-${pickup?.lat}-${dropoff?.lat}-${nearby.length}`
+    : current ? `s-${current.id}-${current.status}-${!!truck}` : `home-${nearby.length}-${!!you}`;
   const recent = shipments.filter((s) => s.id !== current?.id).slice(0, 6);
   const driver = current?.driver_details;
   const firstName = user?.first_name || user?.username;
   const step = current ? STEPS.indexOf(current.status) : -1;
+  const tabsShown = mode !== "book" && !searching && !chatOpen;
 
   return (
     <div className="fixed inset-0 bg-gray-100 overflow-hidden">
       <LiveAlerts />
-      <MapCanvas pins={pins} route={route} fitKey={fitKey} bottomPad={sheetHeight} />
+      <MapCanvas pins={pins} route={route} fitKey={fitKey} bottomPad={sheetHeight + (tabsShown && tab === "home" ? TAB_BAR_H : 0)} />
 
-      <div className="absolute inset-x-0 top-0 z-[1001] px-4 flex items-center justify-between" style={{ paddingTop: "max(env(safe-area-inset-top), 14px)" }}>
-        {mode === "book" ? (
+      {mode === "book" && (
+        <div className="absolute inset-x-0 top-0 z-[1001] px-4 flex items-center" style={{ paddingTop: "max(env(safe-area-inset-top), 14px)" }}>
           <button onClick={() => { setMode("home"); setExpanded(false); }} className="w-12 h-12 rounded-full bg-white shadow-lg flex items-center justify-center text-gray-900" aria-label="Back">
             <ChevronLeft size={24} />
           </button>
-        ) : (
-          <button onClick={() => setMenuOpen(true)} className="w-12 h-12 rounded-full bg-white shadow-lg flex items-center justify-center text-gray-900" aria-label="Menu">
-            <Menu size={22} />
-          </button>
-        )}
-        <Link to="/notifications?full=1" className="w-12 h-12 rounded-full bg-white shadow-lg flex items-center justify-center text-gray-900" aria-label="Notifications">
-          <Bell size={20} />
-        </Link>
-      </div>
+        </div>
+      )}
 
-      <BottomSheet expanded={expanded} onExpandedChange={setExpanded} onHeight={setSheetHeight}>
+      {tab === "home" && (
+      <BottomSheet expanded={expanded} onExpandedChange={setExpanded} onHeight={setSheetHeight} aboveTabs={tabsShown}>
         {error && <div className="mb-3 text-sm text-red-700 bg-red-50 rounded-xl px-3 py-2">{error}</div>}
 
         {mode === "book" ? (
@@ -439,7 +470,15 @@ export default function CustomerHome() {
           </div>
         ) : (
           <div key="home" className="fade-swap space-y-5">
-            <h2 className="text-[22px] font-bold tracking-tight text-gray-900">{loading ? "Loading…" : `Hi ${firstName}, what are we moving?`}</h2>
+            <div>
+              <h2 className="text-[22px] font-bold tracking-tight text-gray-900">{loading ? "Loading…" : `Hi ${firstName}, what are we moving?`}</h2>
+              {nearby.length > 0 && (
+                <p className="text-sm text-gray-500 mt-1 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-teal animate-pulse" />
+                  {nearby.length === 1 ? "1 truck available nearby" : `${nearby.length} trucks available nearby`}
+                </p>
+              )}
+            </div>
             <button onClick={() => { setMode("book"); setSearching("dropoff"); }}
               className="w-full h-14 rounded-xl bg-gray-100 flex items-center gap-3 px-4 text-left active:scale-[0.99] transition">
               <Search size={20} className="text-gray-900" />
@@ -448,9 +487,12 @@ export default function CustomerHome() {
 
             {shipments.length > 0 && (
               <div>
-                <h3 className="text-sm font-semibold text-gray-900 mb-1">Your deliveries</h3>
+                <div className="flex items-center justify-between mb-1">
+                  <h3 className="text-sm font-semibold text-gray-900">Recent</h3>
+                  {shipments.length > 3 && <button onClick={() => setTab("activity")} className="text-sm font-semibold text-gray-900">See all</button>}
+                </div>
                 <ul className="divide-y divide-gray-100">
-                  {shipments.slice(0, expanded ? 20 : 4).map((s) => (
+                  {shipments.slice(0, 3).map((s) => (
                     <li key={s.id}>
                       <button onClick={() => open(s.id)} className="w-full flex items-center gap-3 py-3 text-left">
                         <span className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${ACTIVE.includes(s.status) ? "bg-gray-950 text-white" : "bg-gray-100 text-gray-700"}`}><Truck size={18} /></span>
@@ -468,6 +510,65 @@ export default function CustomerHome() {
           </div>
         )}
       </BottomSheet>
+      )}
+
+      {/* Activity, Inbox and Account open over the map, above the tab bar */}
+      {tab !== "home" && (
+        <div className="fixed inset-x-0 top-0 z-[1040] bg-white overflow-y-auto fade-swap"
+          style={{ bottom: `calc(${TAB_BAR_H}px + env(safe-area-inset-bottom))`, paddingTop: "max(env(safe-area-inset-top), 16px)" }}>
+          {tab === "activity" && (
+            <div className="px-5 pb-6">
+              <h1 className="text-[28px] font-bold tracking-tight text-gray-900 pt-2 pb-2">Activity</h1>
+              {shipments.length === 0 ? (
+                <div className="py-16 text-center">
+                  <Truck className="mx-auto text-gray-300" size={40} />
+                  <p className="text-gray-900 font-semibold mt-3">No deliveries yet</p>
+                  <button onClick={() => { setTab("home"); setMode("book"); setSearching("dropoff"); }} className="mt-4 h-12 px-6 rounded-full bg-gray-950 text-white font-semibold">Book a delivery</button>
+                </div>
+              ) : (
+                [["Ongoing", shipments.filter((s) => ACTIVE.includes(s.status))], ["Past", shipments.filter((s) => !ACTIVE.includes(s.status))]]
+                  .filter(([, rows]) => rows.length)
+                  .map(([title, rows]) => (
+                    <div key={title} className="mt-4">
+                      <h2 className="text-sm font-semibold text-gray-900 mb-1">{title}</h2>
+                      <ul className="divide-y divide-gray-100">
+                        {rows.map((s) => (
+                          <li key={s.id}>
+                            <button onClick={() => { open(s.id); setTab("home"); }} className="w-full flex items-center gap-3 py-3.5 text-left">
+                              <span className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${ACTIVE.includes(s.status) ? "bg-gray-950 text-white" : "bg-gray-100 text-gray-700"}`}><Truck size={20} /></span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-[15px] font-medium text-gray-900 truncate">{s.dropoff_address}</span>
+                                <span className="block text-xs text-gray-500">
+                                  {new Date(s.created_at).toLocaleDateString([], { day: "numeric", month: "short" })} · {s.status_display || s.status.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())}
+                                </span>
+                              </span>
+                              {s.price && <span className="text-sm font-semibold text-gray-900">{money(s.price)}</span>}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))
+              )}
+            </div>
+          )}
+          {tab === "inbox" && <PhoneInbox onRead={refreshUnread} />}
+          {tab === "account" && <PhoneAccount fullSitePath="/shipments?full=1" />}
+        </div>
+      )}
+
+      {tabsShown && (
+        <TabBar
+          active={tab}
+          onSelect={(key) => { setTab(key); if (key === "home") setExpanded(false); }}
+          items={[
+            { key: "home", label: "Home", icon: Home },
+            { key: "activity", label: "Activity", icon: ReceiptText },
+            { key: "inbox", label: "Inbox", icon: Bell, badge: unread },
+            { key: "account", label: "Account", icon: CircleUser },
+          ]}
+        />
+      )}
 
       {searching && (
         <PlaceSearch
@@ -481,27 +582,6 @@ export default function CustomerHome() {
             setSearching(nextField);
           }}
         />
-      )}
-
-      {menuOpen && (
-        <div className="fixed inset-0 z-[1100] bg-black/40 overlay-in" onClick={() => setMenuOpen(false)}>
-          <div className="absolute left-0 top-0 bottom-0 w-72 bg-white p-5 flex flex-col drawer-in" style={{ paddingTop: "max(env(safe-area-inset-top), 20px)" }} onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-start justify-between mb-8">
-              <div>
-                <div className="w-14 h-14 rounded-full bg-gray-950 text-white flex items-center justify-center text-xl font-semibold mb-3">{(firstName || "C")[0].toUpperCase()}</div>
-                <div className="text-lg font-bold text-gray-900">{user?.first_name ? `${user.first_name} ${user.last_name || ""}` : user?.username}</div>
-                <div className="text-sm text-gray-500">Ascent Transport</div>
-              </div>
-              <button onClick={() => setMenuOpen(false)} className="text-gray-400" aria-label="Close menu"><X size={22} /></button>
-            </div>
-            <nav className="space-y-1 text-[15px] font-medium">
-              <button onClick={() => { setMenuOpen(false); setCurrent(null); setMode("home"); setExpanded(true); }} className="w-full flex items-center gap-3 px-3 py-3.5 rounded-xl hover:bg-gray-50 text-gray-900"><Truck size={19} /> Your deliveries</button>
-              <Link to="/profile?full=1" className="flex items-center gap-3 px-3 py-3.5 rounded-xl hover:bg-gray-50 text-gray-900"><Star size={19} /> Profile</Link>
-              <Link to="/shipments?full=1" className="flex items-center gap-3 px-3 py-3.5 rounded-xl hover:bg-gray-50 text-gray-900"><Monitor size={19} /> Full site</Link>
-              <button onClick={logout} className="w-full flex items-center gap-3 px-3 py-3.5 rounded-xl hover:bg-gray-50 text-red-600"><LogOut size={19} /> Sign out</button>
-            </nav>
-          </div>
-        </div>
       )}
 
       {chatOpen && current && (

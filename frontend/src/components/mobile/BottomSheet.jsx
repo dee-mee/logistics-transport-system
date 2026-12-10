@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { TAB_BAR_H } from "./TabBar";
 
 // iOS-style ease: quick start, long soft settle (what makes ride-hailing sheets feel "springy")
 export const SHEET_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
@@ -8,7 +9,7 @@ export const SHEET_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
  * "peek" or "expanded" when let go; flicks count as well as distance.
  * Reports its height so the map keeps pins visible above it.
  */
-export default function BottomSheet({ children, expanded, onExpandedChange, onHeight, header = null }) {
+export default function BottomSheet({ children, expanded, onExpandedChange, onHeight, header = null, aboveTabs = false }) {
   const ref = useRef(null);
   const body = useRef(null);
   const drag = useRef(null); // { y, t, fromBody }
@@ -49,9 +50,11 @@ export default function BottomSheet({ children, expanded, onExpandedChange, onHe
   return (
     <div
       ref={ref}
-      className="fixed inset-x-0 bottom-0 z-[1000] bg-white rounded-t-[24px] shadow-[0_-6px_28px_rgba(0,0,0,0.14)] flex flex-col sheet-enter"
+      className="fixed inset-x-0 z-[1000] bg-white rounded-t-[24px] shadow-[0_-6px_28px_rgba(0,0,0,0.14)] flex flex-col sheet-enter"
       style={{
-        paddingBottom: "env(safe-area-inset-bottom)",
+        // sits on the tab bar when there is one (the bar takes the phone's safe area)
+        bottom: aboveTabs ? `calc(${TAB_BAR_H}px + env(safe-area-inset-bottom))` : 0,
+        paddingBottom: aboveTabs ? 0 : "env(safe-area-inset-bottom)",
         transform: offset ? `translateY(${offset}px)` : undefined,
         transition: dragging ? "none" : `transform 420ms ${SHEET_EASE}`,
         willChange: "transform",
@@ -74,7 +77,7 @@ export default function BottomSheet({ children, expanded, onExpandedChange, onHe
       <div
         ref={body}
         onTouchStart={(e) => begin(e, true)}
-        className={`overflow-y-auto overscroll-contain px-5 pb-5 ${expanded ? "max-h-[80dvh]" : "max-h-[46dvh]"}`}
+        className={`overflow-y-auto overscroll-contain px-5 pb-5 ${expanded ? (aboveTabs ? "max-h-[70dvh]" : "max-h-[80dvh]") : (aboveTabs ? "max-h-[40dvh]" : "max-h-[46dvh]")}`}
         style={{ transition: `max-height 420ms ${SHEET_EASE}` }}
       >
         {children}

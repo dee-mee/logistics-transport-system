@@ -1,10 +1,49 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Eye, EyeOff, MapPinned, PackageSearch, Route, Smartphone } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, MapPinned, PackageSearch, Route, Smartphone } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import BrandLogo from "../components/BrandLogo";
+import Splash from "../components/Splash";
+import { homePathFor, PHONE_QUERY } from "../utils/role";
+import { isNativeApp } from "../native/platform";
+
+function usePhone() {
+  const query = PHONE_QUERY;
+  const [phone, setPhone] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setPhone(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return phone;
+}
+
+/** Little route line for the welcome screen: pickup, road, drop-off. */
+function RouteArt() {
+  return (
+    <svg viewBox="0 0 320 200" className="w-full max-w-[340px] h-auto max-h-full" aria-hidden="true">
+      <defs>
+        <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+          <path d="M20 0H0V20" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
+        </pattern>
+      </defs>
+      <rect width="320" height="200" fill="url(#grid)" />
+      <path d="M40 160 C 90 160, 90 90, 150 90 S 220 40, 280 40" fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="14" strokeLinecap="round" />
+      <path d="M40 160 C 90 160, 90 90, 150 90 S 220 40, 280 40" fill="none" stroke="#fff" strokeWidth="5" strokeLinecap="round" className="login-route" />
+      <circle cx="40" cy="160" r="9" fill="#0B0F19" stroke="#fff" strokeWidth="5" />
+      <rect x="271" y="31" width="18" height="18" rx="3" fill="#0B0F19" stroke="#fff" strokeWidth="5" />
+      <g className="login-truck">
+        <rect x="-11" y="-20" width="22" height="40" rx="3" fill="#f8fafc" stroke="#0B0F19" strokeWidth="1.5" />
+        <rect x="-10" y="-22" width="20" height="13" rx="4" fill="#0B0F19" />
+        <rect x="-7" y="-20" width="14" height="4" rx="1.5" fill="#7dd3fc" />
+      </g>
+    </svg>
+  );
+}
 
 export default function Login() {
+  const phone = usePhone();
   const { login } = useAuth();
   const navigate = useNavigate();
   const [username, setUsername] = useState("");
@@ -12,17 +51,17 @@ export default function Login() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [entering, setEntering] = useState(false); // signed in, opening their screen
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError("");
     setBusy(true);
     try {
-      await login(username, password);
-      // Force navigation after a small delay to ensure state is updated
-      setTimeout(() => {
-        navigate("/");
-      }, 100);
+      const signedIn = await login(username, password);
+      setEntering(true);
+      // straight to their own screen: phone screens for drivers/customers on phones
+      navigate(homePathFor(signedIn, { nativeApp: isNativeApp() }), { replace: true });
     } catch (err) {
       console.error("Login failed:", err);
       if (err.isPermissionError) {
@@ -45,6 +84,19 @@ export default function Login() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (entering) return <Splash label="Signing you in" />;
+
+  if (phone) {
+    return (
+      <PhoneLogin
+        username={username} setUsername={setUsername}
+        password={password} setPassword={setPassword}
+        error={error} setError={setError}
+        busy={busy} onSubmit={handleSubmit}
+      />
+    );
   }
 
   return (
@@ -136,5 +188,134 @@ export default function Login() {
         </div>
       </div>
     </div>
+  );
+}
+
+// Phone sign-in, one question per screen like the ride-hailing apps drivers and customers know.
+function PhoneLogin({ username, setUsername, password, setPassword, error, setError, busy, onSubmit }) {
+  const [step, setStep] = useState("welcome"); // welcome | username | password
+  // load the phone screens now, so they open instantly after signing in
+  useEffect(() => {
+    import("./DriverHome").catch(() => {});
+    import("./CustomerHome").catch(() => {});
+  }, []);
+  const [show, setShow] = useState(false);
+  const field = useRef(null);
+  useEffect(() => { if (step !== "welcome") setTimeout(() => field.current?.focus(), 250); }, [step]);
+
+  const go = (next) => { setError(""); setStep(next); };
+  const safeTop = { paddingTop: "max(env(safe-area-inset-top), 16px)" };
+  const safeBottom = { paddingBottom: "max(env(safe-area-inset-bottom), 20px)" };
+
+  if (step === "welcome") {
+    return (
+      <div className="h-[100dvh] bg-[#0B0F19] text-white flex flex-col px-6 fade-swap overflow-hidden" style={{ ...safeTop, ...safeBottom }}>
+        <div className="pt-2"><BrandLogo size="lg" /></div>
+        <div className="flex-1 min-h-0 flex flex-col justify-center items-center py-6">
+          <RouteArt />
+        </div>
+        <h1 className="text-[34px] max-[700px]:text-[28px] font-bold leading-[1.1] tracking-tight">
+          Move it.<br />Track it.<br />Get it there.
+        </h1>
+        <p className="text-white/60 mt-3 text-[15px]">Drivers, customers and dispatch, all in one app.</p>
+        <button onClick={() => go("username")}
+          className="mt-8 w-full h-14 rounded-xl bg-white text-[#0B0F19] text-[17px] font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition">
+          Sign in <ArrowRight size={20} />
+        </button>
+        <Link to="/track" className="mt-3 w-full h-14 rounded-xl border border-white/20 text-white text-[16px] font-medium flex items-center justify-center gap-2 active:bg-white/5">
+          <PackageSearch size={19} /> Track a delivery
+        </Link>
+      </div>
+    );
+  }
+
+  const isUser = step === "username";
+  return (
+    <form
+      key={step}
+      onSubmit={(e) => {
+        if (isUser) {
+          e.preventDefault();
+          if (username.trim()) go("password");
+          return;
+        }
+        onSubmit(e);
+      }}
+      className="min-h-[100dvh] bg-white flex flex-col px-6 slide-in"
+      style={{ ...safeTop, ...safeBottom }}
+    >
+      <button type="button" onClick={() => go(isUser ? "welcome" : "username")}
+        className="w-11 h-11 -ml-2 rounded-full flex items-center justify-center text-gray-900 active:bg-gray-100" aria-label="Back">
+        <ArrowLeft size={24} />
+      </button>
+
+      <div className="mt-6">
+        {isUser ? (
+          <>
+            <h1 className="text-[28px] font-bold tracking-tight text-gray-900 leading-tight">What's your username?</h1>
+            <p className="text-[15px] text-gray-500 mt-2">The one your company gave you.</p>
+          </>
+        ) : (
+          <>
+            <h1 className="text-[28px] font-bold tracking-tight text-gray-900 leading-tight">Welcome back, {username}</h1>
+            <p className="text-[15px] text-gray-500 mt-2">Enter your password to continue.</p>
+          </>
+        )}
+      </div>
+
+      <div className="mt-8">
+        {isUser ? (
+          <input
+            ref={field}
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="Username"
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="next"
+            className="w-full h-14 rounded-xl bg-gray-100 px-4 text-[17px] text-gray-900 placeholder:text-gray-400 outline-none border-2 border-transparent focus:border-gray-900 focus:bg-white transition-colors"
+          />
+        ) : (
+          <>
+            {/* lets password managers save the pair */}
+            <input type="text" name="username" autoComplete="username" value={username} readOnly hidden />
+            <div className="relative">
+              <input
+                ref={field}
+                type={show ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Password"
+                autoComplete="current-password"
+                enterKeyHint="go"
+                className="w-full h-14 rounded-xl bg-gray-100 pl-4 pr-14 text-[17px] text-gray-900 placeholder:text-gray-400 outline-none border-2 border-transparent focus:border-gray-900 focus:bg-white transition-colors"
+              />
+              <button type="button" onClick={() => setShow((v) => !v)}
+                className="absolute inset-y-0 right-0 w-14 flex items-center justify-center text-gray-500"
+                aria-label={show ? "Hide password" : "Show password"}>
+                {show ? <EyeOff size={20} /> : <Eye size={20} />}
+              </button>
+            </div>
+          </>
+        )}
+        {error && <p className="mt-3 text-[15px] text-red-600 fade-swap">{error}</p>}
+      </div>
+
+      <div className="flex-1" />
+
+      {!isUser && (
+        <p className="text-sm text-gray-500 mb-4">Forgot your password? Ask your company's admin to reset it.</p>
+      )}
+      <button
+        type="submit"
+        disabled={busy || (isUser ? !username.trim() : !password)}
+        className="w-full h-14 rounded-xl bg-[#0B0F19] text-white text-[17px] font-semibold flex items-center justify-center gap-2 disabled:bg-gray-200 disabled:text-gray-400 active:scale-[0.99] transition"
+      >
+        {busy && <Loader2 size={20} className="animate-spin" />}
+        {isUser ? "Continue" : busy ? "Signing in…" : "Sign in"}
+      </button>
+    </form>
   );
 }

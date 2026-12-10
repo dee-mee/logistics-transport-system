@@ -22,7 +22,7 @@ import {
   Wallet,
 } from 'lucide-react';
 
-function Sidebar() {
+function Sidebar({ open = false, onClose }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
@@ -38,7 +38,7 @@ function Sidebar() {
     manager: ['/dashboard', '/shipments', '/trips', '/routes', '/live-map', '/alerts', '/fleet', '/reports', '/revenue', '/documents', '/notifications', '/profile'],
     dispatcher: ['/dashboard', '/shipments', '/trips', '/routes', '/live-map', '/alerts', '/fleet', '/fuel', '/maintenance', '/reports', '/documents', '/notifications', '/profile'],
     driver: ['/driver', '/dashboard', '/trips', '/routes', '/live-map', '/alerts', '/fuel', '/documents', '/notifications', '/profile'],
-    customer: ['/dashboard', '/shipments', '/alerts', '/notifications', '/profile'],
+    customer: ['/dashboard', '/shipments', '/notifications', '/profile'],
     viewer: ['/dashboard', '/shipments', '/trips', '/routes', '/live-map', '/fleet', '/reports', '/notifications', '/profile'],
   };
 
@@ -107,7 +107,9 @@ function Sidebar() {
   })).filter(section => section.items.length > 0);
 
   return (
-    <div className="w-64 bg-brand dark:bg-brand-900 flex flex-col h-screen fixed left-0 top-0 z-30">
+    <div className={`w-64 bg-brand dark:bg-brand-900 flex flex-col h-[100dvh] fixed left-0 top-0 z-[1100] transition-transform duration-300 ease-out lg:translate-x-0 ${open ? "translate-x-0 shadow-2xl" : "-translate-x-full"}`}
+      style={{ transitionTimingFunction: "cubic-bezier(0.32, 0.72, 0, 1)" }}
+      onClick={(e) => { if (e.target.closest("a")) onClose?.(); }}>
       {/* Logo */}
       <div className="px-4 py-3 border-b border-white/10 shrink-0">
         <BrandLogo />

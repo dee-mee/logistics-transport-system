@@ -1,3 +1,4 @@
+from datetime import timedelta
 from rest_framework import viewsets, filters, status
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
@@ -66,6 +67,7 @@ class ShipmentViewSet(viewsets.ModelViewSet):
         'book': RolePermission.AccessLevel.VIEW,
         'rate': RolePermission.AccessLevel.VIEW,
         'messages': RolePermission.AccessLevel.VIEW,
+        'nearby_trucks': RolePermission.AccessLevel.VIEW,
     }
 
     def get_serializer_context(self):
@@ -219,6 +221,48 @@ class ShipmentViewSet(viewsets.ModelViewSet):
         except lifecycle.DispatchError as e:
             return Response(e.as_response_data(), status=status.HTTP_400_BAD_REQUEST)
         return Response(ShipmentSerializer(shipment, context={'request': request}).data)
+
+    # ---- nearby trucks (customer home map) --------------------------------------
+
+    NEARBY_FRESH = timedelta(minutes=15)
+    NEARBY_LIMIT = 25
+
+    @action(detail=False, methods=['get'])
+    def nearby_trucks(self, request):
+        """Free trucks of this company that reported recently, for the booking map.
+
+        Positions are rounded to ~100 m and carry nothing that identifies the truck or
+        driver, so customers see that trucks are around, not where a particular one is.
+        """
+        from fleet.models import Vehicle
+        from tracking.models import VehicleLocationPing
+
+        org = request.user.current_organization
+        busy = Shipment.objects.filter(
+            organization=org, status__in=[Shipment.Status.ASSIGNED, Shipment.Status.IN_TRANSIT],
+            vehicle__isnull=False,
+        ).values('vehicle_id')
+        vehicles = (
+            Vehicle.objects.filter(organization=org, status=Vehicle.Status.AVAILABLE)
+            .exclude(id__in=busy)
+        )
+        since = timezone.now() - self.NEARBY_FRESH
+        trucks = []
+        for vehicle in vehicles:
+            ping = (
+                VehicleLocationPing.objects.filter(vehicle=vehicle, recorded_at__gte=since, lat__isnull=False, lng__isnull=False)
+                .order_by('-recorded_at').first()
+            )
+            if ping is None or (ping.accuracy_m or 0) > 2000:  # city-level guesses would mislead
+                continue
+            trucks.append({
+                'lat': round(float(ping.lat), 3),
+                'lng': round(float(ping.lng), 3),
+                'heading': round(float(ping.heading_deg) / 15) * 15 if ping.heading_deg is not None else None,
+            })
+            if len(trucks) >= self.NEARBY_LIMIT:
+                break
+        return Response({'trucks': trucks})
 
     # ---- quotes and booking ------------------------------------------------------
 

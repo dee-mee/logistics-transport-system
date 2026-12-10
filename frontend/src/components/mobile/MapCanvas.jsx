@@ -5,9 +5,33 @@ import { LocateFixed } from "lucide-react";
 
 // Pins for the phone screens. Drawn as HTML so they stay crisp and take the brand colours.
 const ICONS = {
-  pickup: () => L.divIcon({ className: "", html: '<div class="map-pin-pickup"></div>', iconSize: [20, 20], iconAnchor: [10, 10] }),
-  dropoff: () => L.divIcon({ className: "", html: '<div class="map-pin-dropoff"></div>', iconSize: [20, 20], iconAnchor: [10, 10] }),
+  // Map pins: a teardrop whose tip sits on the place, with what happens there inside
+  pickup: () => L.divIcon({
+    className: "",
+    html: `<div class="map-pin pickup"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg></div>`,
+    iconSize: [34, 42], iconAnchor: [17, 40],
+  }),
+  dropoff: () => L.divIcon({
+    className: "",
+    html: `<div class="map-pin dropoff"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg></div>`,
+    iconSize: [34, 42], iconAnchor: [17, 40],
+  }),
   me: () => L.divIcon({ className: "", html: '<div class="map-pin-me"><span></span></div>', iconSize: [22, 22], iconAnchor: [11, 11] }),
+  // The customer: a small shaded figure standing on the spot (same 3D style as the truck)
+  you: () => L.divIcon({
+    className: "",
+    html: `<div class="map-person"><svg viewBox="0 0 40 56" width="34" height="48">
+      <defs>
+        <radialGradient id="pHead" cx="38%" cy="32%" r="70%"><stop offset="0" stop-color="#5eead4"/><stop offset=".55" stop-color="#0E9384"/><stop offset="1" stop-color="#075e55"/></radialGradient>
+        <linearGradient id="pBody" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#14b8a6"/><stop offset=".45" stop-color="#0E9384"/><stop offset="1" stop-color="#064e47"/></linearGradient>
+      </defs>
+      <ellipse cx="20" cy="51" rx="11" ry="3.5" fill="rgba(0,0,0,.28)"/>
+      <path d="M8 46c0-9 5.4-15 12-15s12 6 12 15c0 2.2-1.8 4-4 4H12c-2.2 0-4-1.8-4-4Z" fill="url(#pBody)" stroke="#fff" stroke-width="2.2"/>
+      <circle cx="20" cy="17" r="10" fill="url(#pHead)" stroke="#fff" stroke-width="2.2"/>
+      <ellipse cx="16.5" cy="13" rx="3.2" ry="2" fill="#fff" opacity=".45"/>
+    </svg></div>`,
+    iconSize: [34, 48], iconAnchor: [17, 46],
+  }),
 };
 
 // Top-down truck drawn for this app (cab at the top = facing north), rotated to its heading.
@@ -118,7 +142,8 @@ function useUnwrappedAngle(target) {
 
 /**
  * Full-screen map behind the phone screens.
- * pins: [{ id, kind: 'truck'|'pickup'|'dropoff'|'me', lat, lng }]
+ * pins: [{ id, kind: 'truck'|'pickup'|'dropoff'|'me'|'you', lat, lng, heading? }]
+ * ('me' is the driver's own truck; 'you' is the customer, drawn as a small person)
  * route: [[lat, lng], ...] drawn as the road line; fitKey: change it to re-frame the map.
  */
 function useDark() {
@@ -180,7 +205,7 @@ export default function MapCanvas({ pins = [], route = null, fitKey = "", bottom
   };
   const onPointerUp = () => { touch.current = null; };
   if (follow) recenter.current = () => setFollowing(true);
-  const icons = useMemo(() => ({ pickup: ICONS.pickup(), dropoff: ICONS.dropoff(), me: ICONS.me() }), []);
+  const icons = useMemo(() => ({ pickup: ICONS.pickup(), dropoff: ICONS.dropoff(), me: ICONS.me(), you: ICONS.you() }), []);
   const valid = pins.filter((p) => p && p.lat != null && p.lng != null && !Number.isNaN(Number(p.lat)));
   const points = [...valid.map((p) => [Number(p.lat), Number(p.lng)]), ...(route || [])];
 
@@ -203,7 +228,7 @@ export default function MapCanvas({ pins = [], route = null, fitKey = "", bottom
           p.kind === "truck" || p.kind === "me" ? (
             <VehicleMarker key={p.id} position={[Number(p.lat), Number(p.lng)]} heading={p.heading ?? null} />
           ) : (
-            <Marker key={p.id} position={[Number(p.lat), Number(p.lng)]} icon={icons[p.kind] || icons.dropoff} />
+            <Marker key={p.id} position={[Number(p.lat), Number(p.lng)]} icon={icons[p.kind] || icons.dropoff} zIndexOffset={p.kind === "you" ? 800 : 0} />
           )
         )}
         {follow ? (

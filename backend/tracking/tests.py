@@ -207,3 +207,38 @@ class LocationAccuracyTests(APITestCase):
         client_for(self.driver.user).post('/api/tracking/alerts/sos/', {'lat': '-1.300213', 'lng': '36.800458', 'accuracy_m': 8}, format='json')
         alert = GPSAlert.objects.get()
         self.assertEqual((float(alert.lat), alert.accuracy_m), (-1.300213, 8))
+
+
+class MyLastPositionTests(APITestCase):
+    def test_driver_gets_only_their_own_last_position(self):
+        org = make_org()
+        me = make_driver(org, vehicle=make_vehicle(org))
+        other = make_driver(org, vehicle=make_vehicle(org))
+        url = '/api/tracking/location-pings/my_last/'
+        self.assertIsNone(client_for(me.user).get(url).data['position'])
+        VehicleLocationPing.objects.create(organization=org, vehicle=other.assigned_vehicle, driver=other,
+                                           lat=Decimal('-1.100000'), lng=Decimal('36.900000'))
+        VehicleLocationPing.objects.create(organization=org, vehicle=me.assigned_vehicle, driver=me,
+                                           lat=Decimal('-4.050000'), lng=Decimal('39.660000'), heading_deg=Decimal('45'))
+        pos = client_for(me.user).get(url).data['position']
+        self.assertEqual((pos['lat'], pos['lng'], pos['heading']), (-4.05, 39.66, 45.0))
+
+
+class AlertPrivacyTests(APITestCase):
+    def test_customers_never_see_fleet_alerts_and_drivers_only_their_own(self):
+        org = make_org()
+        me = make_driver(org, vehicle=make_vehicle(org))
+        other = make_driver(org, vehicle=make_vehicle(org))
+        GPSAlert.objects.create(organization=org, vehicle=me.assigned_vehicle, driver=me, alert_type='sos', severity='urgent', title='SOS mine')
+        GPSAlert.objects.create(organization=org, vehicle=other.assigned_vehicle, driver=other, alert_type='sos', severity='urgent', title='SOS other')
+        url = '/api/tracking/alerts/'
+
+        def titles(user):
+            r = client_for(user).get(url)
+            if r.status_code != 200:
+                return r.status_code
+            return sorted(a['title'] for a in r.data['results'])
+
+        self.assertIn(titles(make_user(org, 'customer')), ([], 403))
+        self.assertEqual(titles(me.user), ['SOS mine'])
+        self.assertEqual(titles(make_user(org, 'dispatcher')), ['SOS mine', 'SOS other'])

@@ -4,7 +4,8 @@ import { AuthProvider, useAuth } from "./context/AuthContext";
 import AppShell from "./components/AppShell";
 import LiveMapLayout from "./components/LiveMapLayout";
 import Login from "./pages/Login";
-import { roleOf } from "./utils/role";
+import { homePathFor } from "./utils/role";
+import Splash from "./components/Splash";
 import { isNativeApp } from "./native/platform";
 import { usePushRegistration } from "./native/push";
 
@@ -67,30 +68,26 @@ function usePrefetchPages(enabled) {
   }, [enabled]);
 }
 
-const Loading = () => (
-  <div className="min-h-screen flex items-center justify-center text-gray-700/50 text-sm">Loading…</div>
-);
+const Loading = () => <Splash />;
 
 function PrivateRoute({ children }) {
   const { user, loading } = useAuth();
   if (loading) return <Loading />;
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <><Splash /><Navigate to="/login" replace /></>;
   return children;
 }
 
-// Drivers in the phone app, or on a phone-sized screen, start on the driver screen.
+// Drivers (in the phone app or on a phone) and customers on a phone start on their
+// map screens. Checked before the desktop shell draws, so it never flashes up first.
 // "?full=1" lets them through to the full site when they ask for it.
-function DriverAware({ children }) {
+function PhoneHome({ children }) {
   const { user } = useAuth();
   const location = useLocation();
-  const small = typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
+  const atHome = location.pathname === "/" || location.pathname === "/dashboard";
   const wantsFull = new URLSearchParams(location.search).has("full");
-  if (roleOf(user) === "driver" && (isNativeApp() || small) && !wantsFull) {
-    return <Navigate to="/driver" replace />;
-  }
-  // Customers on a phone get the map-and-panel booking screen
-  if (roleOf(user) === "customer" && small && !wantsFull) {
-    return <Navigate to="/home" replace />;
+  if (atHome && !wantsFull) {
+    const home = homePathFor(user, { nativeApp: isNativeApp() });
+    if (home !== "/dashboard") return <><Splash /><Navigate to={home} replace /></>;
   }
   return children;
 }
@@ -104,7 +101,7 @@ function AppRoutes() {
   return (
     <Suspense fallback={<Loading />}>
       <Routes>
-        <Route path="/login" element={user ? <Navigate to="/dashboard" replace /> : <Login />} />
+        <Route path="/login" element={user ? <><Splash /><Navigate to={homePathFor(user, { nativeApp: isNativeApp() })} replace /></> : <Login />} />
         {/* Public: customers follow their shipment with the tracking code, no account needed */}
         <Route path="/track" element={<TrackShipment />} />
         <Route path="/track/:code" element={<TrackShipment />} />
@@ -138,12 +135,14 @@ function AppRoutes() {
           path="/"
           element={
             <PrivateRoute>
-              <AppShell />
+              <PhoneHome>
+                <AppShell />
+              </PhoneHome>
             </PrivateRoute>
           }
         >
-          <Route index element={<DriverAware><Dashboard /></DriverAware>} />
-          <Route path="dashboard" element={<DriverAware><Dashboard /></DriverAware>} />
+          <Route index element={<Dashboard />} />
+          <Route path="dashboard" element={<Dashboard />} />
           <Route path="shipments" element={<Shipments />} />
           <Route path="fleet" element={<Fleet />} />
           <Route path="trips" element={<Trips />} />

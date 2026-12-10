@@ -29,8 +29,6 @@ export function AuthProvider({ children }) {
   async function login(username, password) {
     try {
       const res = await client.post("/auth/login/", { username, password });
-      console.log("Login response:", res.data); // Debug log
-      
       // Check if response has the expected structure
       if (!res.data.access || !res.data.refresh) {
         throw new Error("Invalid response from server");
@@ -41,10 +39,10 @@ export function AuthProvider({ children }) {
       
       if (res.data.user) {
         setUser(res.data.user);
-      } else {
-        // If user data not in response, fetch it
-        await refreshUser();
+        return res.data.user;
       }
+      // If user data not in response, fetch it
+      return await refreshUser();
     } catch (error) {
       console.error("Login error:", error);
       throw error;
@@ -61,6 +59,7 @@ export function AuthProvider({ children }) {
   async function refreshUser() {
     const res = await client.get("/auth/me/");
     setUser(res.data);
+    return res.data;
   }
 
   async function logout() {

@@ -158,7 +158,7 @@ class VehicleLocationPingViewSet(viewsets.ModelViewSet):
     """ViewSet for managing manual vehicle location updates from drivers."""
     module = PermissionGroup.Module.TRACKING
     permission_classes = [HasModuleAccess]
-    action_access = {'report_location': RolePermission.AccessLevel.VIEW}
+    action_access = {'report_location': RolePermission.AccessLevel.VIEW, 'my_last': RolePermission.AccessLevel.VIEW}
     
     def get_queryset(self):
         return VehicleLocationPing.objects.filter(
@@ -184,6 +184,21 @@ class VehicleLocationPingViewSet(viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["vehicle", "driver", "status_update"]
     
+    @action(detail=False, methods=['get'])
+    def my_last(self, request):
+        """The signed-in driver's own last reported position, so their app can show the truck at once."""
+        ping = (
+            VehicleLocationPing.objects.filter(driver__user=request.user, lat__isnull=False, lng__isnull=False)
+            .order_by('-recorded_at').first()
+        )
+        if ping is None:
+            return Response({'position': None})
+        return Response({'position': {
+            'lat': float(ping.lat), 'lng': float(ping.lng),
+            'heading': float(ping.heading_deg) if ping.heading_deg is not None else None,
+            'accuracy_m': ping.accuracy_m, 'recorded_at': ping.recorded_at.isoformat(),
+        }})
+
     @action(detail=False, methods=['post'])
     def report_location(self, request):
         """Driver reports current position (phone GPS or manual), optionally with
@@ -404,9 +419,17 @@ class GPSAlertViewSet(viewsets.ModelViewSet):
     action_access = {'sos': RolePermission.AccessLevel.VIEW}
     
     def get_queryset(self):
-        return GPSAlert.objects.filter(
+        queryset = GPSAlert.objects.filter(
             organization=self.request.user.current_organization
         ).select_related("vehicle", "driver", "shipment").order_by("-created_at")
+        # Alerts (SOS above all) carry drivers' locations and emergencies: fleet staff only.
+        # Drivers see their own; customers none.
+        role = get_org_role(self.request.user)
+        if role == 'customer':
+            return queryset.none()
+        if role == 'driver':
+            return queryset.filter(driver__user=self.request.user)
+        return queryset
     
     def get_serializer_class(self):
         if self.action in ['update', 'partial_update']:

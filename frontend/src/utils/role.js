@@ -6,6 +6,18 @@ export function roleOf(user) {
   return user.current_organization_role || user.role || null;
 }
 
+// Phones (and the installed app) get the map-first screens; matches the phone sign-in.
+export const PHONE_QUERY = "(max-width: 1023px)";
+export const isPhoneScreen = () => typeof window !== "undefined" && window.matchMedia(PHONE_QUERY).matches;
+
+/** Where someone lands after signing in: their phone screen, or the dashboard. */
+export function homePathFor(user, { nativeApp = false } = {}) {
+  const role = roleOf(user);
+  if (role === "driver" && (nativeApp || isPhoneScreen())) return "/driver";
+  if (role === "customer" && isPhoneScreen()) return "/home";
+  return "/dashboard";
+}
+
 export const STAFF_ROLES = ["owner", "admin", "manager", "dispatcher"];
 export const isStaff = (user) => STAFF_ROLES.includes(roleOf(user));
 export const canDispatch = (user) => ["owner", "admin", "dispatcher"].includes(roleOf(user));

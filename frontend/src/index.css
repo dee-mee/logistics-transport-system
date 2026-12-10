@@ -143,6 +143,16 @@ body {
   display: flex; align-items: center; justify-content: center;
   border: 3px solid #fff; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.35);
 }
+.map-person { filter: drop-shadow(0 2px 3px rgba(0,0,0,.25)); animation: person-bob 2.4s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes person-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+.map-pin {
+  position: relative; width: 34px; height: 34px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+  display: flex; align-items: center; justify-content: center;
+  border: 3px solid #fff; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.35);
+}
+.map-pin svg { transform: rotate(45deg); }
+.map-pin.pickup { background: #0E9384; }
+.map-pin.dropoff { background: #111; }
 .map-pin-pickup {
   width: 20px; height: 20px; border-radius: 9999px; background: #fff;
   border: 6px solid #111; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.35);
@@ -158,7 +168,21 @@ body {
 }
 .map-pin-me span { width: 14px; height: 14px; border-radius: 9999px; background: #2563eb; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
 @keyframes me-pulse { 0% { box-shadow: 0 0 0 0 rgba(37,99,235,.35); } 100% { box-shadow: 0 0 0 16px rgba(37,99,235,0); } }
+.slide-in { animation: slide-in 380ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+@keyframes slide-in { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+.login-route { stroke-dasharray: 420; stroke-dashoffset: 420; animation: login-route 1.6s 0.2s cubic-bezier(0.32, 0.72, 0, 1) forwards; }
+@keyframes login-route { to { stroke-dashoffset: 0; } }
+.login-truck { offset-path: path("M40 160 C 90 160, 90 90, 150 90 S 220 40, 280 40"); offset-rotate: auto 90deg; animation: login-truck 5s 0.4s ease-in-out infinite; }
+@keyframes login-truck { 0% { offset-distance: 0%; } 70%, 100% { offset-distance: 100%; } }
+
+.splash-slide { animation: splash-slide 1.2s cubic-bezier(.45,0,.55,1) infinite; }
+@keyframes splash-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+
 @media (prefers-reduced-motion: reduce) {
+  .splash-slide, .map-person { animation: none; }
+  .slide-in, .login-route, .login-truck { animation: none; }
+  .login-route { stroke-dashoffset: 0; }
+  .login-truck { offset-distance: 50%; }
   .map-pin-me, .route-in, .sheet-enter, .fade-swap, .animate-searching, .overlay-in, .drawer-in, .rise-in { animation: none; }
   .leaflet-marker-icon.glide, .map-vehicle { transition: none; }
 }

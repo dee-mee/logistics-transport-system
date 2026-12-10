@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  Navigation, Phone, MessageCircle, Siren, Menu, X, Monitor, LogOut, RefreshCw, MapPin, Package, ChevronLeft, Clock,
+  Navigation, Phone, MessageCircle, Siren, MapPin, Package, ChevronLeft, Clock, Map as MapIcon, ListChecks, Bell, CircleUser, RefreshCw,
   ArrowUp, ArrowRight, ArrowLeft, ArrowUpRight, ArrowUpLeft, CornerUpLeft, RotateCw, Flag, Merge,
 } from "lucide-react";
 import client from "../api/client";
@@ -10,6 +10,9 @@ import LiveAlerts from "../components/LiveAlerts";
 import ShipmentChat from "../components/ShipmentChat";
 import MapCanvas from "../components/mobile/MapCanvas";
 import BottomSheet from "../components/mobile/BottomSheet";
+import TabBar, { TAB_BAR_H, useUnreadCount } from "../components/mobile/TabBar";
+import PhoneInbox from "../components/mobile/PhoneInbox";
+import PhoneAccount from "../components/mobile/PhoneAccount";
 import SlideToConfirm from "../components/mobile/SlideToConfirm";
 import { useAuth } from "../context/AuthContext";
 import { apiError, currentPosition, formatAccuracy, formatDuration, locationErrorMessage } from "../utils/role";
@@ -48,18 +51,47 @@ const MOVING_MPS = 2; // ~7 km/h
  * crawling, the phone's compass (or the last direction it moved, without a compass).
  * moving: whether it's actually driving.
  */
+const LAST_FIX_KEY = "ascent_last_fix";
+
 function useMyPosition() {
-  const [fix, setFix] = useState(null); // { lat, lng, course, moving }
+  // Until the GPS answers (a few seconds after opening), show the truck where it was last
+  // seen: this phone's last fix, or the last position the server has for this driver.
+  const [fix, setFix] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LAST_FIX_KEY) || "null");
+      return saved ? { ...saved, moving: false, at: 0, stale: true } : null;
+    } catch {
+      return null;
+    }
+  });
   const compass = useCompass();
+  useEffect(() => {
+    if (fix) return;
+    client.get("/tracking/location-pings/my_last/")
+      .then((r) => {
+        const p = r.data?.position;
+        if (p) setFix((cur) => cur ?? { lat: p.lat, lng: p.lng, course: p.heading, moving: false, at: 0, stale: true });
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (fix && !fix.stale) {
+      try {
+        localStorage.setItem(LAST_FIX_KEY, JSON.stringify({ lat: fix.lat, lng: fix.lng, course: fix.course }));
+      } catch { /* not remembered */ }
+    }
+  }, [fix]);
   useEffect(() => {
     if (!navigator.geolocation || window.isSecureContext === false) return;
     const id = navigator.geolocation.watchPosition(
-      (p) => setFix((prev) => {
+      (p) => setFix((cached) => {
+        const prev = cached?.stale ? null : cached;
         const here = [p.coords.latitude, p.coords.longitude];
         const moved = prev ? metres([prev.lat, prev.lng], here) : 0;
         const speed = Number.isFinite(p.coords.speed) ? p.coords.speed : prev?.at ? moved / Math.max((Date.now() - prev.at) / 1000, 1) : 0;
         const moving = speed >= MOVING_MPS || moved > 15;
-        let course = prev?.course ?? null;
+        let course = prev?.course ?? cached?.course ?? null;
         if (moving) {
           if (Number.isFinite(p.coords.heading)) course = p.coords.heading;
           else if (prev && moved > 8) course = bearing([prev.lat, prev.lng], here);
@@ -74,7 +106,7 @@ function useMyPosition() {
   }, []);
   if (!fix) return null;
   const heading = fix.moving ? fix.course ?? compass : compass ?? fix.course;
-  return { lat: fix.lat, lng: fix.lng, heading, moving: fix.moving };
+  return { lat: fix.lat, lng: fix.lng, heading, moving: fix.moving, stale: !!fix.stale };
 }
 
 function RoundButton({ icon: Icon, label, onClick, href, disabled }) {
@@ -94,13 +126,14 @@ function RoundButton({ icon: Icon, label, onClick, href, disabled }) {
 // time, online/offline (live location), SOS, and chat with the customer and dispatch.
 // The installed driver app opens on it, and drivers get it on small screens.
 export default function DriverHome() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const [trips, setTrips] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [podStop, setPodStop] = useState(null);
   const [chatFor, setChatFor] = useState(null); // { id, code }
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [tab, setTab] = useState("drive"); // drive | trips | inbox | account
+  const [unread, refreshUnread] = useUnreadCount();
   const [sosStep, setSosStep] = useState("idle"); // idle | confirm | sending | sent
   const [expanded, setExpanded] = useState(false);
   const [sheetHeight, setSheetHeight] = useState(0);
@@ -145,7 +178,7 @@ export default function DriverHome() {
 
   // Road route from where the driver is to the next stop: the line, km, minutes and turns.
   // Fetched once per stop, and again only if the driver leaves the route.
-  const hasFix = !!me;
+  const hasFix = !!me && !me.stale;
   const routeKey = hasFix && place?.lat != null ? `${place.lat},${place.lng}#${reroute}` : "";
   useEffect(() => {
     if (!routeKey) {
@@ -200,7 +233,8 @@ export default function DriverHome() {
   }
 
   // Turn-by-turn while driving to the stop
-  const navigating = started && !!next && !!me && !!toStop?.shape?.length;
+  // turn-by-turn only from a fresh GPS fix, never from where the truck was last seen
+  const navigating = started && !!next && !!me && !me.stale && !!toStop?.shape?.length;
   const nav = useMemo(() => {
     if (!navigating) return null;
     const pos = [me.lat, me.lng];
@@ -237,12 +271,14 @@ export default function DriverHome() {
 
   const pins = useMemo(() => {
     const list = [];
-    if (me && !navigating) list.push({ id: "me", kind: "me", ...me });
+    if (me && !navigating) list.push({ id: "me", kind: "me", lat: me.lat, lng: me.lng, heading: me.heading });
     if (place?.lat != null) list.push({ id: "stop", kind: place.pickup ? "pickup" : "dropoff", lat: place.lat, lng: place.lng });
     return list;
   }, [me, navigating, place?.lat, place?.lng, place?.pickup]);
 
   const firstName = user?.first_name || user?.username;
+  const tabsShown = !nav && !chatFor && !podStop && sosStep === "idle";
+  const onMap = tab === "drive";
 
   return (
     <div className="fixed inset-0 bg-gray-100 overflow-hidden">
@@ -251,7 +287,7 @@ export default function DriverHome() {
         pins={pins}
         route={nav ? nav.ahead : toStop?.shape}
         fitKey={`${next?.id || "none"}-${!!me}`}
-        bottomPad={sheetHeight}
+        bottomPad={sheetHeight + (tabsShown && onMap ? TAB_BAR_H : 0)}
         topPad={nav ? 170 : 70}
         follow={nav ? { lat: me.lat, lng: me.lng, heading: nav.heading } : null}
       />
@@ -279,9 +315,7 @@ export default function DriverHome() {
       {/* Top bar over the map */}
       <div className="absolute inset-x-0 top-0 z-[1001] px-4 flex items-center justify-between gap-2 transition-[padding] duration-300"
         style={{ paddingTop: nav ? "calc(max(env(safe-area-inset-top), 10px) + 104px)" : "max(env(safe-area-inset-top), 14px)" }}>
-        <button onClick={() => setMenuOpen(true)} className="w-12 h-12 rounded-full bg-white shadow-lg flex items-center justify-center text-gray-900" title="Menu">
-          <Menu size={22} />
-        </button>
+        <span className="w-12" aria-hidden="true" />
         <button
           onClick={() => { askCompassPermission(); setSharing((v) => !v); }}
           className={`h-12 px-6 rounded-full shadow-lg font-semibold text-[15px] flex items-center gap-2 transition-colors ${sharing ? "bg-white text-gray-900" : "bg-gray-900 text-white"}`}
@@ -294,7 +328,8 @@ export default function DriverHome() {
         </button>
       </div>
 
-      <BottomSheet expanded={expanded} onExpandedChange={setExpanded} onHeight={setSheetHeight}>
+      {onMap && (
+      <BottomSheet expanded={expanded} onExpandedChange={setExpanded} onHeight={setSheetHeight} aboveTabs={tabsShown}>
         {error && <div className="mb-3 text-sm text-red-700 bg-red-50 rounded-xl px-3 py-2">{error}</div>}
         {notice && sharing && <div className="mb-3 text-xs text-amber-800 bg-amber-50 rounded-xl px-3 py-2">{notice}</div>}
 
@@ -436,26 +471,76 @@ export default function DriverHome() {
           </div>
         )}
       </BottomSheet>
+      )}
 
-      {/* Menu */}
-      {menuOpen && (
-        <div className="fixed inset-0 z-[1100] bg-black/40 overlay-in" onClick={() => setMenuOpen(false)}>
-          <div className="absolute left-0 top-0 bottom-0 w-72 bg-white p-5 flex flex-col drawer-in" style={{ paddingTop: "max(env(safe-area-inset-top), 20px)" }} onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-start justify-between mb-8">
-              <div>
-                <div className="w-14 h-14 rounded-full bg-gray-900 text-white flex items-center justify-center text-xl font-semibold mb-3">{(firstName || "D")[0].toUpperCase()}</div>
-                <div className="text-lg font-bold text-gray-900">{user?.first_name ? `${user.first_name} ${user.last_name || ""}` : user?.username}</div>
-                <div className="text-sm text-gray-500">Driver · Ascent Transport</div>
+      {!onMap && (
+        <div className="fixed inset-x-0 top-0 z-[1040] bg-white overflow-y-auto fade-swap"
+          style={{ bottom: `calc(${TAB_BAR_H}px + env(safe-area-inset-bottom))`, paddingTop: "max(env(safe-area-inset-top), 16px)" }}>
+          {tab === "trips" && (
+            <div className="px-5 pb-6">
+              <div className="flex items-center justify-between pt-2 pb-2">
+                <h1 className="text-[28px] font-bold tracking-tight text-gray-900">Trips</h1>
+                <button onClick={load} className="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center text-gray-900" aria-label="Refresh"><RefreshCw size={18} /></button>
               </div>
-              <button onClick={() => setMenuOpen(false)} className="text-gray-400" aria-label="Close menu"><X size={22} /></button>
+              {sorted.length === 0 ? (
+                <div className="py-16 text-center">
+                  <ListChecks className="mx-auto text-gray-300" size={40} />
+                  <p className="text-gray-900 font-semibold mt-3">No trips right now</p>
+                  <p className="text-sm text-gray-500 mt-1">{sharing ? "New trips appear here as soon as dispatch sends them." : "Go online so dispatch can send you trips."}</p>
+                </div>
+              ) : (
+                <ul className="space-y-3 mt-3">
+                  {sorted.map((t) => {
+                    const tStops = [...(t.stops || [])].sort((a, b) => a.sequence - b.sequence);
+                    const done = tStops.filter((x) => x.completed_at).length;
+                    return (
+                      <li key={t.id}>
+                        <button onClick={() => setTab("drive")} className="w-full text-left rounded-2xl border border-gray-200 p-4 active:bg-gray-50">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-gray-900">{t.reference}</span>
+                            <span className={`text-xs font-semibold rounded-full px-2.5 py-1 ${t.status === "in_progress" ? "bg-gray-950 text-white" : "bg-gray-100 text-gray-700"}`}>
+                              {t.status === "in_progress" ? "On the road" : t.status === "dispatched" ? "Ready" : "Planned"}
+                            </span>
+                          </div>
+                          <p className="text-sm text-gray-500 mt-1">
+                            {t.scheduled_start ? new Date(t.scheduled_start).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "No set time"}
+                            {" · "}{done}/{tStops.length} stops{t.vehicle_plate && ` · ${t.vehicle_plate}`}
+                          </p>
+                          <ol className="mt-3 space-y-1.5">
+                            {tStops.slice(0, 4).map((x) => {
+                              const p = stopPlace(x);
+                              return (
+                                <li key={x.id} className={`flex gap-2 text-sm ${x.completed_at ? "text-gray-400 line-through" : "text-gray-800"}`}>
+                                  <span className={`w-2 h-2 mt-1.5 shrink-0 ${p.pickup ? "rounded-full bg-teal" : "bg-gray-900"}`} />
+                                  <span className="truncate">{p.address}</span>
+                                </li>
+                              );
+                            })}
+                          </ol>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
-            <nav className="space-y-1 text-[15px] font-medium">
-              <button onClick={() => { setMenuOpen(false); load(); }} className="w-full flex items-center gap-3 px-3 py-3.5 rounded-xl hover:bg-gray-50 text-gray-900"><RefreshCw size={19} /> Refresh trips</button>
-              <Link to="/dashboard?full=1" className="flex items-center gap-3 px-3 py-3.5 rounded-xl hover:bg-gray-50 text-gray-900"><Monitor size={19} /> Full site</Link>
-              <button onClick={logout} className="w-full flex items-center gap-3 px-3 py-3.5 rounded-xl hover:bg-gray-50 text-red-600"><LogOut size={19} /> Sign out</button>
-            </nav>
-          </div>
+          )}
+          {tab === "inbox" && <PhoneInbox onRead={refreshUnread} />}
+          {tab === "account" && <PhoneAccount />}
         </div>
+      )}
+
+      {tabsShown && (
+        <TabBar
+          active={tab}
+          onSelect={(key) => { setTab(key); if (key === "drive") setExpanded(false); }}
+          items={[
+            { key: "drive", label: "Drive", icon: MapIcon },
+            { key: "trips", label: "Trips", icon: ListChecks, badge: tab !== "trips" ? sorted.filter((t) => t.status !== "in_progress").length : 0 },
+            { key: "inbox", label: "Inbox", icon: Bell, badge: unread },
+            { key: "account", label: "Account", icon: CircleUser },
+          ]}
+        />
       )}
 
       {/* SOS */}
