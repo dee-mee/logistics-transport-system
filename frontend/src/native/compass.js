@@ -43,12 +43,14 @@ export function useCompass(enabled = true) {
       if (smooth.current == null) smooth.current = h;
       else {
         const diff = ((h - smooth.current) % 360 + 540) % 360 - 180;
-        smooth.current = (smooth.current + diff * 0.25 + 360) % 360;
+        smooth.current = (smooth.current + diff * 0.15 + 360) % 360;
       }
       const now = performance.now();
       if (now - last.current > 150) { // ~6 updates a second is plenty for the map
         last.current = now;
-        setHeading(Math.round(smooth.current));
+        // only report a real turn (3° or more): the sensor jitters by a degree or two at rest
+        const next = Math.round(smooth.current);
+        setHeading((cur) => (cur == null || Math.abs(((next - cur) % 360 + 540) % 360 - 180) >= 3 ? next : cur));
       }
     };
     const type = "ondeviceorientationabsolute" in window ? "deviceorientationabsolute" : "deviceorientation";

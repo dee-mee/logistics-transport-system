@@ -98,8 +98,14 @@ function Follow({ follow, following, layoutKey }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layoutKey]);
 
+  // re-centre only for a real move (4 m or more), so the camera never chases GPS wobble
+  const centred = useRef(null);
   useEffect(() => {
-    if (follow && following) map.setView([follow.lat, follow.lng], 17, { animate: true, duration: 1, easeLinearity: 0.5, noMoveStart: true });
+    if (!follow || !following) { centred.current = null; return; }
+    const here = L.latLng(follow.lat, follow.lng);
+    if (centred.current && centred.current.distanceTo(here) < 4) return;
+    centred.current = here;
+    map.setView(here, 17, { animate: true, duration: 1, easeLinearity: 0.5, noMoveStart: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [follow?.lat, follow?.lng, following]);
   return null;
@@ -130,12 +136,16 @@ function Fit({ points, bottomPad, fitKey, recenterRef }) {
 
 const TILT_DEG = 32; // gentle 3D lean, road ahead recedes into the distance
 
-/** Turn the map by the shortest way round (359° -> 1° is a 2° turn, not 358°). */
-function useUnwrappedAngle(target) {
+/**
+ * Turn the map by the shortest way round (359° -> 1° is a 2° turn, not 358°).
+ * Small changes are ignored: 6° while moving, 15° while stopped (when only the compass,
+ * which wobbles, says which way we face).
+ */
+function useUnwrappedAngle(target, minStep = 6) {
   const angle = useRef(target ?? 0);
   if (target != null) {
     const diff = ((target - angle.current) % 360 + 540) % 360 - 180;
-    if (Math.abs(diff) > 6) angle.current += diff; // ignore GPS wobble
+    if (Math.abs(diff) > minStep) angle.current += diff;
   }
   return angle.current;
 }
@@ -175,7 +185,7 @@ export default function MapCanvas({ pins = [], route = null, fitKey = "", bottom
     ro.observe(outer.current);
     return () => ro.disconnect();
   }, []);
-  const bearing = useUnwrappedAngle(follow?.heading);
+  const bearing = useUnwrappedAngle(follow?.heading, follow?.moving === false ? 15 : 6);
 
   // Truck low in the visible area; the map turns (and leans back) around it
   let frame = null;

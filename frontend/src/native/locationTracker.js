@@ -1,4 +1,5 @@
 import { latestCompassHeading } from "./compass";
+import { createGpsFilter } from "./gpsFilter";
 import { registerPlugin } from "@capacitor/core";
 import client from "../api/client";
 import { isNativeApp } from "./platform";
@@ -86,6 +87,13 @@ export async function startLocationSharing({ onSent, onError } = {}) {
   const send = createSender(onSent, onError);
   let parkedTimer = null;
   let latest = null;
+  // Steady the readings before sending, so a parked truck doesn't hop about (and spin)
+  // on the dispatch and customer maps. The reported accuracy stays the phone's own.
+  const filter = createGpsFilter();
+  const steady = (r) => {
+    const f = filter({ lat: r.lat, lng: r.lng, accuracy: r.accuracy, speed: r.speed, heading: r.bearing });
+    return { lat: f.lat, lng: f.lng, accuracy: r.accuracy, speed: f.moving ? r.speed : 0, bearing: f.moving ? f.course ?? r.bearing : r.bearing };
+  };
 
   // watchers only fire on movement; resend the last fix as a heartbeat while parked
   const heartbeat = () => {
@@ -110,7 +118,7 @@ export async function startLocationSharing({ onSent, onError } = {}) {
           }
           return;
         }
-        latest = { lat: location.latitude, lng: location.longitude, accuracy: location.accuracy, speed: location.speed, bearing: location.bearing };
+        latest = steady({ lat: location.latitude, lng: location.longitude, accuracy: location.accuracy, speed: location.speed, bearing: location.bearing });
         send(latest);
       }
     );
@@ -127,11 +135,11 @@ export async function startLocationSharing({ onSent, onError } = {}) {
   }
   const watchId = navigator.geolocation.watchPosition(
     (pos) => {
-      latest = {
+      latest = steady({
         lat: pos.coords.latitude, lng: pos.coords.longitude,
         accuracy: trustedAccuracy(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
         speed: pos.coords.speed, bearing: pos.coords.heading,
-      };
+      });
       send(latest);
     },
     (err) => onError?.(new Error(locationErrorMessage(err.code === 1 ? "denied" : err.code === 2 ? "unavailable" : "timeout"))),

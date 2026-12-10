@@ -19,6 +19,7 @@ import { apiError, currentPosition, formatAccuracy, formatDuration, locationErro
 import { navigateTo } from "../native/locationTracker";
 import { useLocationSharing } from "../native/useLocationSharing";
 import { askCompassPermission, useCompass } from "../native/compass";
+import { createGpsFilter } from "../native/gpsFilter";
 import { fetchTruckRouteInfo } from "../utils/routing";
 import { bearing, formatDistance, locate, metres, nextTurn, turnKind } from "../utils/navigation";
 import { useLiveEvent } from "../realtime/socket";
@@ -82,23 +83,24 @@ function useMyPosition() {
       } catch { /* not remembered */ }
     }
   }, [fix]);
+  // GPS readings go through the steadying filter: parked, the truck holds one spot
+  // instead of hopping with drift; moving, it glides and faces its real direction.
+  const filter = useRef(null);
   useEffect(() => {
     if (!navigator.geolocation || window.isSecureContext === false) return;
+    filter.current = createGpsFilter();
     const id = navigator.geolocation.watchPosition(
-      (p) => setFix((cached) => {
-        const prev = cached?.stale ? null : cached;
-        const here = [p.coords.latitude, p.coords.longitude];
-        const moved = prev ? metres([prev.lat, prev.lng], here) : 0;
-        const speed = Number.isFinite(p.coords.speed) ? p.coords.speed : prev?.at ? moved / Math.max((Date.now() - prev.at) / 1000, 1) : 0;
-        const moving = speed >= MOVING_MPS || moved > 15;
-        let course = prev?.course ?? cached?.course ?? null;
-        if (moving) {
-          if (Number.isFinite(p.coords.heading)) course = p.coords.heading;
-          else if (prev && moved > 8) course = bearing([prev.lat, prev.lng], here);
-        }
-        if (prev && moved < 2 && prev.moving === moving) return prev; // standing still: no jitter
-        return { lat: here[0], lng: here[1], course, moving, at: Date.now() };
-      }),
+      (p) => {
+        const f = filter.current({
+          lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy,
+          speed: p.coords.speed, heading: p.coords.heading, time: p.timestamp,
+        });
+        setFix((cached) => {
+          const course = f.course ?? cached?.course ?? null; // keep the last known direction
+          if (cached && !cached.stale && cached.lat === f.lat && cached.lng === f.lng && cached.moving === f.moving && cached.course === course) return cached;
+          return { lat: f.lat, lng: f.lng, course, moving: f.moving, at: Date.now() };
+        });
+      },
       () => {},
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 30000 }
     );
@@ -289,7 +291,7 @@ export default function DriverHome() {
         fitKey={`${next?.id || "none"}-${!!me}`}
         bottomPad={sheetHeight + (tabsShown && onMap ? TAB_BAR_H : 0)}
         topPad={nav ? 170 : 70}
-        follow={nav ? { lat: me.lat, lng: me.lng, heading: nav.heading } : null}
+        follow={nav ? { lat: me.lat, lng: me.lng, heading: nav.heading, moving: me.moving } : null}
       />
 
       {/* Next turn, like a satnav */}
