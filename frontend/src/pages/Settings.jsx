@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { Bell, Lock, Globe, Moon, Sun, Monitor } from 'lucide-react';
 import PriceListSettings from '../components/PriceListSettings';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../theme';
 import { roleOf } from '../utils/role';
 
 function Settings() {
   const { user } = useAuth();
   const role = roleOf(user);
-  const [theme, setTheme] = useState('light');
+  const [theme, setTheme] = useTheme();
   const [notifications, setNotifications] = useState({
     email: true,
     push: true,
@@ -35,7 +36,7 @@ function Settings() {
             <button
               onClick={() => setTheme('light')}
               className={`p-4 border-2 rounded-lg text-center ${
-                theme === 'light' ? 'border-[#1e3a8a] bg-blue-50' : 'border-gray-200'
+                theme === 'light' ? 'border-brand bg-blue-50' : 'border-gray-200'
               }`}
             >
               <Sun size={24} className="mx-auto mb-2" />
@@ -44,7 +45,7 @@ function Settings() {
             <button
               onClick={() => setTheme('dark')}
               className={`p-4 border-2 rounded-lg text-center ${
-                theme === 'dark' ? 'border-[#1e3a8a] bg-blue-50' : 'border-gray-200'
+                theme === 'dark' ? 'border-brand bg-blue-50' : 'border-gray-200'
               }`}
             >
               <Moon size={24} className="mx-auto mb-2" />
@@ -53,7 +54,7 @@ function Settings() {
             <button
               onClick={() => setTheme('system')}
               className={`p-4 border-2 rounded-lg text-center ${
-                theme === 'system' ? 'border-[#1e3a8a] bg-blue-50' : 'border-gray-200'
+                theme === 'system' ? 'border-brand bg-blue-50' : 'border-gray-200'
               }`}
             >
               <Monitor size={24} className="mx-auto mb-2" />
@@ -80,7 +81,7 @@ function Settings() {
                   onChange={(e) => setNotifications({...notifications, email: e.target.checked})}
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#1e3a8a]"></div>
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-brand"></div>
               </label>
             </div>
             <div className="flex items-center justify-between">
@@ -95,7 +96,7 @@ function Settings() {
                   onChange={(e) => setNotifications({...notifications, push: e.target.checked})}
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#1e3a8a]"></div>
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-brand"></div>
               </label>
             </div>
             <div className="flex items-center justify-between">
@@ -110,7 +111,7 @@ function Settings() {
                   onChange={(e) => setNotifications({...notifications, sms: e.target.checked})}
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#1e3a8a]"></div>
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-brand"></div>
               </label>
             </div>
           </div>

@@ -24,7 +24,7 @@ export default function DriverSuggestions({ shipmentId, onPick, selectedDriverId
           type="button"
           key={c.driver_id}
           onClick={() => onPick(c)}
-          className={`w-full text-left rounded-lg border px-3 py-2 text-sm hover:border-[#1e3a8a] ${selectedDriverId === c.driver_id ? "border-[#1e3a8a] bg-blue-50" : "border-gray-200"}`}
+          className={`w-full text-left rounded-lg border px-3 py-2 text-sm hover:border-brand ${selectedDriverId === c.driver_id ? "border-brand bg-blue-50" : "border-gray-200"}`}
         >
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium text-gray-900">

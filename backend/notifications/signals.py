@@ -11,6 +11,11 @@ def shipment_status_changed(sender, instance, created, **kwargs):
     if created:
         # Get the shipment's customer
         shipment = instance.shipment
+        # Pickup confirmations and proof of delivery log extra events with the same status;
+        # tell the customer only when the status actually changes.
+        previous = type(instance).objects.filter(shipment=shipment).exclude(pk=instance.pk).order_by('-created_at').first()
+        if previous is not None and previous.status == instance.status:
+            return
         if shipment and shipment.customer:
             try:
                 # Check if customer has a user field
@@ -71,6 +76,12 @@ def gps_alert_created(sender, instance, created, **kwargs):
     map_link = ''
     if instance.lat is not None and instance.lng is not None:
         map_link = f"Location: https://www.google.com/maps/search/?api=1&query={instance.lat},{instance.lng}"
+        if instance.accuracy_m and instance.accuracy_m > 100:
+            map_link += f" (approximate, within {instance.accuracy_m:,} m)"
+        if instance.address.startswith('Last known'):
+            map_link += f" - {instance.address}"
+    elif instance.address:
+        map_link = instance.address
     for org_user in org_users:
         if org_user.user_id == reporter_id:
             continue

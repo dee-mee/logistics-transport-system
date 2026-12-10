@@ -8,6 +8,9 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:https": "DEV_HTTPS=1 VITE_API_BASE=/api vite --host",
+    "dev:lan": "VITE_API_BASE=/api vite --host --port 5174 --strictPort",
+    "https:cert": "sh scripts/make-dev-cert.sh",
     "build": "vite build",
     "preview": "vite preview",
     "android:sync": "vite build && cap sync android",

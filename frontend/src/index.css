@@ -3,9 +3,9 @@
 @tailwind utilities;
 
 body {
-  background-color: #8b95a8;
+  background-color: #F1F4F9;
   font-family: 'Inter', sans-serif;
-  color: #1B1F23;
+  color: #0F172A;
   margin: 0;
   padding: 0;
 }
@@ -36,3 +36,76 @@ body {
 }
 .manifest-tag::before { left: -5px; }
 .manifest-tag::after { right: -5px; }
+
+/* Scrollable without a visible scrollbar (sidebar on very short windows) */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* ------------------------------------------------------------------------------
+   Dark mode. Pages use plain light utility classes (bg-white, text-gray-700, ...),
+   so rather than adding dark: variants to every element, these rules re-colour the
+   common ones when <html> has the "dark" class (src/theme.js). Brand navy/teal and
+   status colours (red SOS, amber warnings) keep their meaning.
+   ------------------------------------------------------------------------------ */
+.dark body { background-color: #0A1220; color: #E2E8F0; }
+
+/* surfaces */
+.dark .bg-white, .dark .manifest-tag { background-color: #111C2E; }
+.dark .bg-gray-50, .dark .bg-slate-50, .dark .bg-paper, .dark .bg-background { background-color: #0E1729; }
+.dark .bg-gray-100, .dark .bg-slate-100 { background-color: #0A1220; }
+.dark .bg-gray-200, .dark .bg-line\/40, .dark .bg-line { background-color: #1C2A42; }
+.dark .hover\:bg-gray-50:hover, .dark .hover\:bg-gray-100:hover, .dark .hover\:bg-slate-50:hover { background-color: #18253C; }
+.dark .shadow-card, .dark .shadow-sm, .dark .shadow-xl, .dark .shadow-2xl { box-shadow: 0 1px 0 rgba(255,255,255,0.03), 0 4px 16px rgba(0,0,0,0.45); }
+
+/* text */
+.dark .text-gray-900, .dark .text-gray-800, .dark .text-slate-900, .dark .text-ink, .dark .text-ink-800 { color: #E5EAF2; }
+.dark .text-gray-700, .dark .text-slate-700, .dark .text-ink-700 { color: #CBD5E1; }
+.dark .text-gray-600, .dark .text-slate-600, .dark .text-ink-700\/70 { color: #A8B4C6; }
+.dark .text-gray-500, .dark .text-slate-500, .dark .text-ink-700\/60, .dark .text-ink-700\/50 { color: #8C9AB0; }
+.dark .text-gray-400, .dark .text-slate-400, .dark .text-gray-300 { color: #6B7A92; }
+.dark .hover\:text-ink:hover, .dark .hover\:text-gray-900:hover, .dark .hover\:text-gray-700:hover { color: #FFFFFF; }
+.dark .text-brand { color: #8DB0E8; }
+.dark .hover\:text-brand-800:hover { color: #B3C7E5; }
+.dark .text-teal { color: #34C3B2; }
+.dark .text-blue-600, .dark .text-blue-700 { color: #7FA8F0; }
+
+/* borders */
+.dark .border, .dark .border-t, .dark .border-b, .dark .border-l, .dark .border-r,
+.dark .border-gray-100, .dark .border-gray-200, .dark .border-gray-300, .dark .border-slate-200,
+.dark .border-slate-300, .dark .border-line { border-color: #23324D; }
+.dark .divide-y > :not([hidden]) ~ :not([hidden]), .dark .divide-gray-200 > :not([hidden]) ~ :not([hidden]) { border-color: #23324D; }
+.dark .border-brand { border-color: #5B85CC; }
+
+/* buttons that were near-black */
+.dark .bg-ink { background-color: #24508F; }
+.dark .hover\:bg-ink-700:hover { background-color: #2D5FA8; }
+.dark .bg-gray-900 { background-color: #1C2A42; }
+
+/* tinted chips and banners: keep the hue, darken the fill, lighten the text */
+.dark .bg-blue-50, .dark .bg-blue-100, .dark .bg-brand-50, .dark .bg-brand-100, .dark .bg-accent-light { background-color: rgba(59,130,246,0.14); }
+.dark .bg-teal-light, .dark .bg-green-50, .dark .bg-green-100 { background-color: rgba(20,184,166,0.14); }
+.dark .bg-red-50, .dark .bg-red-100, .dark .bg-rust-light { background-color: rgba(239,68,68,0.15); }
+.dark .bg-amber-50, .dark .bg-amber-100, .dark .bg-yellow-50, .dark .bg-yellow-100, .dark .bg-amber-light { background-color: rgba(245,158,11,0.15); }
+.dark .text-green-700, .dark .text-green-800, .dark .text-green-600 { color: #4ADE80; }
+.dark .text-red-700, .dark .text-red-800, .dark .text-red-600, .dark .text-rust { color: #F87171; }
+.dark .text-amber-700, .dark .text-amber-800, .dark .text-yellow-600, .dark .text-yellow-800 { color: #FBBF24; }
+.dark .border-red-200, .dark .border-green-200, .dark .border-amber-200, .dark .border-blue-200 { border-color: #2E3D58; }
+
+/* form fields */
+.dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .dark select, .dark textarea {
+  background-color: #0E1729; color: #E2E8F0; border-color: #2A3A55;
+}
+.dark input::placeholder, .dark textarea::placeholder { color: #64748B; }
+.dark input:disabled, .dark select:disabled { background-color: #131E31; color: #8C9AB0; }
+
+/* maps: dim the tiles a little, dark popups */
+.dark .leaflet-tile-pane { filter: brightness(0.78) contrast(1.08) saturate(0.85); }
+.dark .leaflet-popup-content-wrapper, .dark .leaflet-popup-tip { background: #111C2E; color: #E2E8F0; }
+.dark .leaflet-bar a { background-color: #111C2E; color: #E2E8F0; border-color: #23324D; }
+.dark .leaflet-control-attribution { background: rgba(17,28,46,0.8) !important; color: #8C9AB0; }
+.dark .leaflet-control-attribution a { color: #8DB0E8; }
+
+/* charts (recharts) */
+.dark .recharts-cartesian-axis-tick-value, .dark .recharts-legend-item-text { fill: #A8B4C6; color: #A8B4C6; }
+.dark .recharts-cartesian-grid line { stroke: #23324D; }
+.dark .recharts-default-tooltip { background-color: #111C2E !important; border-color: #23324D !important; }

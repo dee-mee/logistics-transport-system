@@ -77,7 +77,7 @@ function Profile() {
         {!isEditing ? (
           <button
             onClick={() => setIsEditing(true)}
-            className="flex items-center gap-2 bg-[#1e3a8a] text-white px-4 py-2 rounded-lg hover:bg-[#1e40af] transition-colors"
+            className="flex items-center gap-2 bg-brand text-white px-4 py-2 rounded-lg hover:bg-brand-600 transition-colors"
           >
             <Edit size={16} /> Edit Profile
           </button>
@@ -106,7 +106,7 @@ function Profile() {
       <div className="bg-white shadow-card rounded-lg overflow-hidden">
         <div className="p-6 border-b border-gray-200">
           <div className="flex items-center gap-4">
-            <div className="w-20 h-20 bg-[#1e3a8a] rounded-full flex items-center justify-center">
+            <div className="w-20 h-20 bg-brand rounded-full flex items-center justify-center">
               <User size={32} className="text-white" />
             </div>
             <div>
@@ -262,7 +262,7 @@ function Profile() {
               <button
                 type="submit"
                 disabled={loading}
-                className="flex items-center gap-2 bg-[#1e3a8a] text-white px-4 py-2 rounded-lg hover:bg-[#1e40af] transition-colors disabled:opacity-50"
+                className="flex items-center gap-2 bg-brand text-white px-4 py-2 rounded-lg hover:bg-brand-600 transition-colors disabled:opacity-50"
               >
                 <Save size={16} />
                 {loading ? 'Saving...' : 'Save Changes'}

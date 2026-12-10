@@ -7,7 +7,7 @@ import client from '../api/client';
 import { fetchTruckRoute } from "../utils/routing";
 import { getShipmentColor } from '../utils/shipmentColors';
 import { useAuth } from '../context/AuthContext';
-import { roleOf } from '../utils/role';
+import { roleOf, currentPosition, formatAccuracy, locationErrorMessage, ROUGH_ACCURACY_M } from '../utils/role';
 
 // Fix for default marker icons in Leaflet
 if (typeof window !== 'undefined') {
@@ -54,25 +54,14 @@ function DriverTracking({ shipment }) {
 
     setReportingLocation(true);
     try {
-      const position = await new Promise((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, {
-          enableHighAccuracy: true,
-          timeout: 10000,
-          maximumAge: 0
-        });
-      });
+      const pos = await currentPosition();
+      if (!pos.lat) throw Object.assign(new Error(), { customMessage: locationErrorMessage(pos.error) });
 
-      const { latitude, longitude } = position.coords;
-      const roundedLat = Math.round(latitude * 1000000) / 1000000;
-      const roundedLng = Math.round(longitude * 1000000) / 1000000;
+      await client.post('/tracking/location-pings/report_location/', { ...pos, address: 'Driver reported location' });
 
-      await client.post('/tracking/location-pings/report_location/', {
-        lat: roundedLat,
-        lng: roundedLng,
-        address: 'Driver reported location'
-      });
-
-      alert('Location reported successfully!');
+      alert(pos.accuracy_m > ROUGH_ACCURACY_M
+        ? `Location reported, but only approximately (${formatAccuracy(pos.accuracy_m)}). Turn on precise location / GPS for an exact position.`
+        : `Location reported${pos.accuracy_m != null ? ` (${formatAccuracy(pos.accuracy_m)})` : ''}.`);
 
       // Refresh from server so trip history and freshness stay consistent
       const historyRes = await client.get(
@@ -107,7 +96,7 @@ function DriverTracking({ shipment }) {
       }
     } catch (error) {
       console.error('Error reporting location:', error);
-      const errorMessage = error.response?.data?.error || error.response?.data?.detail ||
+      const errorMessage = error.response?.data?.error || error.response?.data?.detail || error.customMessage ||
         'Failed to report location. Please ensure location services are enabled and a vehicle is assigned.';
       alert(errorMessage);
     } finally {
@@ -246,7 +235,7 @@ function DriverTracking({ shipment }) {
         <button
           onClick={reportCurrentLocation}
           disabled={reportingLocation}
-          className="flex items-center gap-2 bg-[#1e3a8a] text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-[#1e40af] transition-colors disabled:opacity-50"
+          className="flex items-center gap-2 bg-brand text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50"
         >
           <MapPin size={16} />
           {reportingLocation ? 'Reporting...' : 'Report Current Location'}

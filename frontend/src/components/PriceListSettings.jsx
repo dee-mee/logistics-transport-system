@@ -58,7 +58,7 @@ export default function PriceListSettings({ canEdit }) {
         ))}
         {canEdit && (
           <div className="col-span-full flex items-center gap-3">
-            <button disabled={busy} className="bg-[#1e3a8a] text-white rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50">
+            <button disabled={busy} className="bg-brand text-white rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50">
               {busy ? "Saving…" : "Save prices"}
             </button>
             {message && <span className="text-sm text-gray-600">{message}</span>}

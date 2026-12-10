@@ -41,6 +41,8 @@ class NotificationSerializer(serializers.ModelSerializer):
             'lat': float(alert.lat),
             'lng': float(alert.lng),
             'address': alert.address or '',
+            'accuracy_m': alert.accuracy_m,
+            'location_at': alert.location_at.isoformat() if alert.location_at else None,
             'alert_type': alert.alert_type,
             'driver_name': (alert.driver.user.get_full_name() or alert.driver.user.username) if alert.driver_id else None,
             'vehicle_plate': alert.vehicle.plate_number if alert.vehicle_id else None,

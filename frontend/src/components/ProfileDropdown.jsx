@@ -21,7 +21,7 @@ function ProfileDropdown({ user }) {
         className="flex items-center gap-3 px-3 py-2 hover:bg-white/10 rounded-lg transition-colors"
       >
         <div className="w-8 h-8 bg-white rounded-full flex items-center justify-center">
-          <User size={16} className="text-[#1e3a8a]" />
+          <User size={16} className="text-brand" />
         </div>
         <div className="text-left">
           <div className="text-sm font-medium">{user?.username || 'User'}</div>

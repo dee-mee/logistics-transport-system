@@ -61,3 +61,39 @@ Set **Battery → Unrestricted** for the app on those phones.
 
 The same code works on iPhone (`npx cap add ios`), but building needs a Mac with Xcode and an
 Apple Developer account ($99/year).
+
+## Testing the web app on your phone (https over Wi-Fi)
+
+Phones only allow location, push notifications and "Add to Home screen" on secure (https)
+pages, so the dev server can run over https with a private development certificate.
+
+1. Once: `npm run https:cert` (re-run it if this computer's Wi-Fi address changes).
+2. Start the backend as usual, then the frontend with `npm run dev:https`.
+   It prints the address to use, e.g. `https://192.168.8.63:5173`.
+3. Phone on the **same Wi-Fi**. Once per phone, install the certificate authority so the
+   site is trusted:
+   - Open `https://<address>:5173/dev-ca.crt` and download it (tap through the one-time
+     "not secure" warning).
+   - Android: Settings → Security & privacy → More security settings → Encryption &
+     credentials → Install a certificate → CA certificate → pick `ascent-dev-ca.crt`.
+     (Menu names vary a little by phone; search Settings for "CA certificate".)
+   - iPhone: open the downloaded profile in Settings → Profile Downloaded → Install, then
+     Settings → General → About → Certificate Trust Settings → turn on "Ascent Transport dev CA".
+4. Open `https://<address>:5173`, sign in, and allow location when asked.
+
+All API calls, uploaded files and live updates go through that one address (the Vite dev
+server passes them to Django), so nothing else needs to be reachable from the phone.
+
+**No certificate option (Chrome on Android):** if you can't find where to install a CA
+certificate, run `npm run dev:lan` instead (plain http on port 5174) and tell the phone's
+Chrome to treat that one address as secure:
+open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, set it to **Enabled**, type
+`http://<address>:5174` in its box, tap **Relaunch**, then open `http://<address>:5174`.
+Location works; push notifications and installing as an app need the certificate route.
+
+If the phone can't load the page: check it's on the same Wi-Fi (not mobile data), and that
+the computer's firewall allows port 5173, e.g. `sudo ufw allow 5173/tcp`.
+
+`certs/dev-ca.key` lets anyone who has it create certificates your phone would trust:
+keep it on this computer (it is git-ignored). Remove the CA from the phone when you're done
+testing.

@@ -5,7 +5,11 @@ import { API_BASE, refreshAccessToken } from "../api/client";
 // Reconnects with backoff, refreshes an expired login token, and sends a keep-alive so
 // proxies and phone networks don't silently drop an idle connection.
 
-const WS_BASE = import.meta.env.VITE_WS_BASE || API_BASE.replace(/^http/, "ws").replace(/\/api\/?$/, "");
+// With a relative API address (npm run dev:https, or a same-site deployment) live updates
+// go to this same host; otherwise to the API's host
+const WS_BASE = import.meta.env.VITE_WS_BASE || (API_BASE.startsWith("/")
+  ? `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}`
+  : API_BASE.replace(/^http/, "ws").replace(/\/api\/?$/, ""));
 const KEEPALIVE_MS = 25000;
 
 function createSocket(path, { auth }) {

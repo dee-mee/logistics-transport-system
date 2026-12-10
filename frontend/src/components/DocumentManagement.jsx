@@ -79,7 +79,7 @@ function AddDocumentModal({ onClose, onCreated, vehicles }) {
             </div>
           </div>
           <button type="submit" disabled={busy}
-            className="w-full bg-ink text-white rounded-lg py-2.5 text-sm font-medium hover:bg-ink-700 transition-colors disabled:opacity-50">
+            className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50">
             {busy ? "Adding…" : "Add document"}
           </button>
         </form>
@@ -127,14 +127,14 @@ export default function DocumentManagement() {
           <p className="text-sm text-gray-500">Track vehicle registrations, insurance, and permits</p>
         </div>
         <button onClick={() => setShowAdd(true)}
-          className="flex items-center gap-2 bg-ink text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-ink-700 transition-colors">
+          className="flex items-center gap-2 bg-brand text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-brand-600 transition-colors">
           <Plus size={16} /> Add document
         </button>
       </div>
 
       <div className="flex gap-2 mb-4">
         <button onClick={() => setFilter('all')}
-          className={`text-sm font-medium px-3 py-1.5 rounded-full ${filter === 'all' ? "bg-[#1e3a8a] text-white" : "bg-gray-100 text-gray-700"}`}>
+          className={`text-sm font-medium px-3 py-1.5 rounded-full ${filter === 'all' ? "bg-brand text-white" : "bg-gray-100 text-gray-700"}`}>
           All ({documents.length})
         </button>
         <button onClick={() => setFilter('valid')}

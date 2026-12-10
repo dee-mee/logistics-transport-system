@@ -260,7 +260,7 @@ function CreateShipmentModal({ onClose, onCreated }) {
           {quoteError && <p className="text-xs text-rust">{quoteError}</p>}
 
           <button type="submit" disabled={busy}
-            className="w-full bg-ink text-white rounded-lg py-2.5 text-sm font-medium hover:bg-ink-700 transition-colors disabled:opacity-50">
+            className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50">
             {busy ? (isCustomer ? "Booking…" : "Creating…") : isCustomer ? (quote ? `Book for ${money(quote.total)}` : "Book delivery") : "Create shipment"}
           </button>
         </form>
@@ -573,7 +573,7 @@ function ShipmentDrawer({ shipment: initialShipment, onClose, onUpdated }) {
                       <button
                         onClick={assignDriver}
                         disabled={busy || !selectedDriver}
-                        className="flex-1 bg-ink text-white rounded-lg py-2 text-sm font-medium hover:bg-ink-700 transition-colors disabled:opacity-50"
+                        className="flex-1 bg-brand text-white rounded-lg py-2 text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50"
                       >
                         {busy ? "Assigning…" : "Assign"}
                       </button>
@@ -694,7 +694,7 @@ function ShipmentDrawer({ shipment: initialShipment, onClose, onUpdated }) {
             <input placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)}
               className="w-full border border-line rounded-lg px-3 py-2 text-sm" />
             <button type="submit" disabled={busy || !newStatus}
-              className="w-full bg-ink text-white rounded-lg py-2 text-sm font-medium hover:bg-ink-700 transition-colors disabled:opacity-50">
+              className="w-full bg-brand text-white rounded-lg py-2 text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50">
               Add update
             </button>
           </form>
@@ -751,7 +751,7 @@ export default function Shipments() {
         {/* Dispatch creates shipments; customers book their own at the quoted price */}
         {(canDispatch(user) || roleOf(user) === "customer") && (
           <button onClick={() => setShowCreate(true)}
-            className="flex items-center gap-2 bg-ink text-white rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-ink-700 transition-colors">
+            className="flex items-center gap-2 bg-brand text-white rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-brand-600 transition-colors">
             <Plus size={16} /> {roleOf(user) === "customer" ? "Book a delivery" : "New shipment"}
           </button>
         )}
@@ -759,12 +759,12 @@ export default function Shipments() {
 
       <div className="flex gap-2 mb-4">
         <button onClick={() => setStatusFilter("")}
-          className={`text-xs font-medium px-2.5 py-1 rounded-full ${!statusFilter ? "bg-ink text-white" : "bg-line/40 text-ink-700"}`}>
+          className={`text-xs font-medium px-2.5 py-1 rounded-full ${!statusFilter ? "bg-brand text-white" : "bg-line/40 text-ink-700"}`}>
           Active
         </button>
         {STATUS_OPTIONS.map((s) => (
           <button key={s} onClick={() => setStatusFilter(s)}
-            className={`text-xs font-medium px-2.5 py-1 rounded-full capitalize ${statusFilter === s ? "bg-ink text-white" : "bg-line/40 text-ink-700"}`}>
+            className={`text-xs font-medium px-2.5 py-1 rounded-full capitalize ${statusFilter === s ? "bg-brand text-white" : "bg-line/40 text-ink-700"}`}>
             {s.replace(/_/g, " ")}
           </button>
         ))}

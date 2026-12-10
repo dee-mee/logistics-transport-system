@@ -17,9 +17,12 @@ class NotificationViewSet(viewsets.ModelViewSet):
     queryset = Notification.objects.all()
     
     def get_queryset(self):
-        return Notification.objects.filter(
-            user=self.request.user
-        ).order_by('-created_at')
+        qs = Notification.objects.filter(user=self.request.user).order_by('-created_at')
+        # One alert is stored once per channel it went out on (in-app, email, SMS). The
+        # email/SMS rows are delivery records; the bell shows each alert once, as in-app.
+        if 'channel' not in self.request.query_params:
+            qs = qs.filter(channel=Notification.Channel.IN_APP)
+        return qs
     
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)

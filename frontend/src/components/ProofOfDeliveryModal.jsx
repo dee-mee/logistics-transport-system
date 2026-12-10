@@ -114,7 +114,7 @@ export default function ProofOfDeliveryModal({ trip, stop, onClose, onDone }) {
           {error && <p className="text-sm text-rust">{error}</p>}
 
           <button type="submit" disabled={busy}
-            className={`w-full rounded-lg py-2.5 text-sm font-medium text-white disabled:opacity-50 ${failed ? "bg-rust hover:opacity-90" : "bg-ink hover:bg-ink-700"}`}>
+            className={`w-full rounded-lg py-2.5 text-sm font-medium text-white disabled:opacity-50 ${failed ? "bg-rust hover:opacity-90" : "bg-brand hover:bg-brand-600"}`}>
             {busy ? "Saving…" : failed ? "Record failed delivery" : "Confirm delivery"}
           </button>
         </div>

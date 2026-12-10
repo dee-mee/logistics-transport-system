@@ -143,7 +143,7 @@ const DocumentUpload = ({
               value={formData.document_type}
               onChange={handleInputChange}
               required
-              className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+              className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-brand focus:ring-teal"
             >
               {documentTypes.map((type) => (
                 <option key={type.value} value={type.value}>
@@ -163,7 +163,7 @@ const DocumentUpload = ({
                 <div className="flex text-sm text-gray-600">
                   <label
                     htmlFor="file-upload"
-                    className="relative cursor-pointer bg-white rounded-md font-medium text-indigo-600 hover:text-indigo-500 focus-within:outline-none focus-within:ring-2 focus-within:ring-offset-2 focus-within:ring-indigo-500"
+                    className="relative cursor-pointer bg-white rounded-md font-medium text-brand hover:text-indigo-500 focus-within:outline-none focus-within:ring-2 focus-within:ring-offset-2 focus-within:ring-teal"
                   >
                     <span>Upload a file</span>
                     <input
@@ -199,7 +199,7 @@ const DocumentUpload = ({
               value={formData.title}
               onChange={handleInputChange}
               required
-              className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+              className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-brand focus:ring-teal"
               placeholder="Document title"
             />
           </div>
@@ -213,7 +213,7 @@ const DocumentUpload = ({
               value={formData.description}
               onChange={handleInputChange}
               rows="3"
-              className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+              className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-brand focus:ring-teal"
               placeholder="Document description"
             />
           </div>
@@ -228,7 +228,7 @@ const DocumentUpload = ({
                 name="document_number"
                 value={formData.document_number}
                 onChange={handleInputChange}
-                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-brand focus:ring-teal"
                 placeholder="e.g., ID number, License number"
               />
             </div>
@@ -242,7 +242,7 @@ const DocumentUpload = ({
                 name="issuing_authority"
                 value={formData.issuing_authority}
                 onChange={handleInputChange}
-                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-brand focus:ring-teal"
                 placeholder="e.g., KRA, NTSA"
               />
             </div>
@@ -258,7 +258,7 @@ const DocumentUpload = ({
                 name="issue_date"
                 value={formData.issue_date}
                 onChange={handleInputChange}
-                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-brand focus:ring-teal"
               />
             </div>
 
@@ -271,7 +271,7 @@ const DocumentUpload = ({
                 name="expiry_date"
                 value={formData.expiry_date}
                 onChange={handleInputChange}
-                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-brand focus:ring-teal"
               />
             </div>
           </div>
@@ -287,7 +287,7 @@ const DocumentUpload = ({
               onChange={handleInputChange}
               min="1"
               max="365"
-              className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+              className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-brand focus:ring-teal"
             />
           </div>
 
@@ -302,7 +302,7 @@ const DocumentUpload = ({
             <button
               type="submit"
               disabled={uploading}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:opacity-50"
+              className="px-4 py-2 bg-brand text-white rounded-md hover:bg-brand-600 disabled:opacity-50"
             >
               {uploading ? 'Uploading...' : existingDocument ? 'Update' : 'Upload'}
             </button>

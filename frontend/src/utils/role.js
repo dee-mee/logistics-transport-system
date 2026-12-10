@@ -11,20 +11,125 @@ export const isStaff = (user) => STAFF_ROLES.includes(roleOf(user));
 export const canDispatch = (user) => ["owner", "admin", "dispatcher"].includes(roleOf(user));
 
 // Best-effort current position; resolves to {} when unavailable so callers never block on it.
-export function currentPosition(timeout = 8000) {
+// A fix this close is as good as phone GPS gets; stop waiting once we have one
+export const GOOD_ACCURACY_M = 30;
+// Worse than this is a Wi-Fi / network guess, not GPS
+export const ROUGH_ACCURACY_M = 200;
+
+const FALLBACK_MAX_AGE_MS = 10 * 60 * 1000;
+
+// Rough size of a city: what an internet-address lookup really knows
+export const CITY_LEVEL_ACCURACY_M = 20000;
+
+/**
+ * Some browsers (e.g. Brave on Linux) have no Wi-Fi/GPS location and fall back to
+ * looking up the internet connection's address, which returns a city's official
+ * centre point (Nairobi: -1.2841, 36.8155) with a meaningless "1 m" accuracy. Real
+ * measurements carry 6+ decimals and wobble; a lookup is rounded to 4 or fewer.
+ */
+export function looksLikeCityLookup(lat, lng) {
+  const roundedTo4 = (x) => Math.abs(x * 1e4 - Math.round(x * 1e4)) < 1e-6;
+  return roundedTo4(lat) && roundedTo4(lng);
+}
+
+/** The accuracy to trust for a reading, in metres. */
+export function trustedAccuracy(lat, lng, reported) {
+  if (looksLikeCityLookup(lat, lng)) return CITY_LEVEL_ACCURACY_M;
+  return reported != null ? Math.round(reported) : undefined;
+}
+
+function toPosition(pos) {
+  const c = pos.coords;
+  return {
+    lat: c.latitude.toFixed(6),
+    lng: c.longitude.toFixed(6),
+    accuracy_m: trustedAccuracy(c.latitude, c.longitude, c.accuracy),
+    speed_kmh: c.speed != null && c.speed >= 0 ? (c.speed * 3.6).toFixed(1) : undefined,
+    heading_deg: c.heading != null && !Number.isNaN(c.heading) ? c.heading.toFixed(1) : undefined,
+  };
+}
+
+/**
+ * The driver's position right now. The first reading a device gives is often a rough
+ * Wi-Fi/network guess; GPS sharpens over a few seconds. So listen for up to `timeout`
+ * ms, keep the most precise reading, and stop early once it's GPS-grade. If nothing
+ * fresh arrives, fall back to the device's own recent position (last 10 minutes).
+ *
+ * Resolves the position, or {error} with one of: insecure, unsupported, denied,
+ * unavailable, timeout. Pass that to locationErrorMessage() for the driver.
+ */
+export function currentPosition(timeout = 10000) {
   return new Promise((resolve) => {
-    if (!navigator.geolocation) return resolve({});
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({
-        lat: pos.coords.latitude.toFixed(6),
-        lng: pos.coords.longitude.toFixed(6),
-        speed_kmh: pos.coords.speed != null ? (pos.coords.speed * 3.6).toFixed(1) : undefined,
-        heading_deg: pos.coords.heading != null && !Number.isNaN(pos.coords.heading) ? pos.coords.heading.toFixed(1) : undefined,
-      }),
-      () => resolve({}),
-      { enableHighAccuracy: true, timeout, maximumAge: 30000 }
+    // Browsers only allow location on https:// pages and on localhost
+    if (typeof window !== "undefined" && window.isSecureContext === false) return resolve({ error: "insecure" });
+    if (!navigator.geolocation) return resolve({ error: "unsupported" });
+
+    let best = null;
+    let lastError = null;
+    let done = false;
+    let watchId = null;
+
+    const finish = (result) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (watchId != null) navigator.geolocation.clearWatch(watchId);
+      resolve(result);
+    };
+
+    const fallback = () => {
+      if (best) return finish(toPosition(best));
+      if (lastError === 1) return finish({ error: "denied" });
+      // nothing fresh in time: accept the device's recent position, network-based is fine
+      navigator.geolocation.getCurrentPosition(
+        (pos) => finish(toPosition(pos)),
+        (err) => finish({ error: err.code === 1 ? "denied" : err.code === 2 ? "unavailable" : lastError === 2 ? "unavailable" : "timeout" }),
+        { enableHighAccuracy: false, maximumAge: FALLBACK_MAX_AGE_MS, timeout: 8000 }
+      );
+    };
+
+    const timer = setTimeout(() => {
+      if (watchId != null) navigator.geolocation.clearWatch(watchId);
+      watchId = null;
+      fallback();
+    }, timeout);
+
+    watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const acc = (p) => trustedAccuracy(p.coords.latitude, p.coords.longitude, p.coords.accuracy) ?? Infinity;
+        if (!best || acc(pos) < acc(best)) best = pos;
+        if (acc(pos) <= GOOD_ACCURACY_M) finish(toPosition(best));
+      },
+      (err) => {
+        lastError = err.code;
+        if (err.code === 1) finish({ error: "denied" }); // permission denied: no point waiting
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout }
     );
   });
+}
+
+/** What to tell the driver when currentPosition() gave no position. */
+export function locationErrorMessage(error) {
+  switch (error) {
+    case "insecure":
+      return `Location only works on a secure address. This page is open at ${window.location.origin}; open it at https://… (for testing, start the app with npm run dev:https), or use the driver phone app.`;
+    case "denied":
+      return "Location is blocked for this site. Click the lock icon next to the address bar, set Location to Allow, then try again. On a phone, also check that the browser itself has location permission.";
+    case "unavailable":
+      return "This device couldn't work out where it is. Turn on Location (or GPS) in the device settings; on a computer, turn on Wi-Fi so it can estimate a position.";
+    case "unsupported":
+      return "This browser can't share location. Use Chrome, Safari or the driver phone app.";
+    default:
+      return "Getting your location took too long. Move somewhere with a clearer sky or turn on Wi-Fi, then try again.";
+  }
+}
+
+/** "within 12 m" / "within 3.2 km" */
+export function formatAccuracy(metres) {
+  if (metres == null) return "";
+  if (metres >= CITY_LEVEL_ACCURACY_M) return "city-level only, from your internet connection";
+  return metres >= 1000 ? `within ${(metres / 1000).toFixed(1)} km` : `within ${Math.round(metres)} m`;
 }
 
 export function apiError(err, fallback = "Something went wrong") {

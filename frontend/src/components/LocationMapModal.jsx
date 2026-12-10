@@ -1,7 +1,8 @@
 import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
-import { MapContainer, TileLayer, CircleMarker, Tooltip } from "react-leaflet";
+import { MapContainer, TileLayer, Circle, CircleMarker, Tooltip } from "react-leaflet";
 import { X, ExternalLink, Copy, Check, MapPin } from "lucide-react";
+import { formatAccuracy, ROUGH_ACCURACY_M } from "../utils/role";
 
 // Small clickable "where" label for any record that carries lat/lng.
 export function LocationLink({ lat, lng, address, onClick, className = "" }) {
@@ -38,6 +39,12 @@ export default function LocationMapModal({ location, onClose }) {
   const lng = Number(location.lng);
   const coords = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
   const isSos = location.alert_type === "sos";
+  const accuracy = location.accuracy_m;
+  const rough = accuracy != null && accuracy > ROUGH_ACCURACY_M;
+  // Position taken well before the alert: the phone had no fix and the last known one was used
+  const positionAt = location.location_at && location.reported_at &&
+    new Date(location.reported_at) - new Date(location.location_at) > 60000 ? new Date(location.location_at) : null;
+  const zoom = !accuracy || accuracy < 150 ? 15 : accuracy < 600 ? 14 : accuracy < 2500 ? 12 : 10;
   const googleUrl = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
 
   async function copyCoords() {
@@ -67,9 +74,14 @@ export default function LocationMapModal({ location, onClose }) {
         </div>
 
         <div className="h-[380px]">
-          <MapContainer center={[lat, lng]} zoom={15} className="h-full w-full">
+          <MapContainer center={[lat, lng]} zoom={zoom} className="h-full w-full">
             <TileLayer attribution="&copy; OpenStreetMap contributors" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-            <CircleMarker center={[lat, lng]} radius={22} pathOptions={{ color: "#dc2626", weight: 1, fillOpacity: 0.15 }} />
+            {accuracy ? (
+              // the driver is somewhere inside this circle
+              <Circle center={[lat, lng]} radius={accuracy} pathOptions={{ color: "#dc2626", weight: 1, fillOpacity: 0.12 }} />
+            ) : (
+              <CircleMarker center={[lat, lng]} radius={22} pathOptions={{ color: "#dc2626", weight: 1, fillOpacity: 0.15 }} />
+            )}
             <CircleMarker center={[lat, lng]} radius={9} pathOptions={{ color: "#fff", weight: 3, fillColor: "#dc2626", fillOpacity: 1 }}>
               <Tooltip direction="top" offset={[0, -10]} permanent>
                 {location.driver_name || "Driver"}
@@ -84,13 +96,21 @@ export default function LocationMapModal({ location, onClose }) {
               <div className="text-gray-900">{location.address}</div>
             )}
             <div className="font-mono text-gray-600">{coords}</div>
+            {accuracy != null && (
+              <div className={`text-xs mt-0.5 ${rough ? "text-amber-700 font-medium" : "text-gray-500"}`}>
+                {rough ? `Approximate: ${formatAccuracy(accuracy)} (network estimate, not GPS)` : `Accurate ${formatAccuracy(accuracy)}`}
+              </div>
+            )}
+            {positionAt && (
+              <div className="text-xs mt-0.5 text-amber-700 font-medium">Last known position, from {positionAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>
+            )}
           </div>
           <div className="flex gap-2">
             <button onClick={copyCoords} className="flex items-center gap-1.5 px-3 py-2 rounded-lg border text-sm text-gray-700 hover:bg-gray-50">
               {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? "Copied" : "Copy"}
             </button>
             <a href={googleUrl} target="_blank" rel="noopener noreferrer"
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1e3a8a] text-white text-sm hover:bg-[#1e3a8a]/90">
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-brand text-white text-sm hover:bg-brand/90">
               <ExternalLink size={14} /> Open in Google Maps
             </a>
           </div>

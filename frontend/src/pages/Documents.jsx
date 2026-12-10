@@ -55,10 +55,10 @@ const Documents = () => {
               placeholder="Search documents..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10 pr-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-indigo-500"
+              className="pl-10 pr-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-teal"
             />
           </div>
-          <button className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700">
+          <button className="flex items-center gap-2 px-4 py-2 bg-brand text-white rounded-md hover:bg-brand-600">
             <Filter className="w-4 h-4" />
             Filter
           </button>
@@ -69,7 +69,7 @@ const Documents = () => {
       {statistics && (
         <div className="grid grid-cols-5 gap-4">
           <div 
-            className="bg-white rounded-lg border border-gray-200 p-6 cursor-pointer hover:border-indigo-500 transition-colors"
+            className="bg-white rounded-lg border border-gray-200 p-6 cursor-pointer hover:border-brand transition-colors"
             onClick={() => { setActiveTab('all'); setSelectedEntity(null); }}
           >
             <div className="flex items-center justify-between">
@@ -149,7 +149,7 @@ const Documents = () => {
               onClick={() => { setActiveTab('all'); setSelectedEntity(null); }}
               className={`py-4 px-1 border-b-2 font-medium text-sm ${
                 activeTab === 'all'
-                  ? 'border-indigo-500 text-indigo-600'
+                  ? 'border-brand text-brand'
                   : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
               }`}
             >
@@ -159,7 +159,7 @@ const Documents = () => {
               onClick={() => { setActiveTab('users'); setSelectedEntity(null); }}
               className={`py-4 px-1 border-b-2 font-medium text-sm ${
                 activeTab === 'users'
-                  ? 'border-indigo-500 text-indigo-600'
+                  ? 'border-brand text-brand'
                   : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
               }`}
             >
@@ -169,7 +169,7 @@ const Documents = () => {
               onClick={() => { setActiveTab('vehicles'); setSelectedEntity(null); }}
               className={`py-4 px-1 border-b-2 font-medium text-sm ${
                 activeTab === 'vehicles'
-                  ? 'border-indigo-500 text-indigo-600'
+                  ? 'border-brand text-brand'
                   : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
               }`}
             >
@@ -179,7 +179,7 @@ const Documents = () => {
               onClick={() => { setActiveTab('organizations'); setSelectedEntity(null); }}
               className={`py-4 px-1 border-b-2 font-medium text-sm ${
                 activeTab === 'organizations'
-                  ? 'border-indigo-500 text-indigo-600'
+                  ? 'border-brand text-brand'
                   : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
               }`}
             >
@@ -282,7 +282,7 @@ const DocumentsByStatus = ({ status, onSelectEntity }) => {
 
   if (loading) {
     return <div className="flex items-center justify-center h-64">
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand"></div>
     </div>;
   }
 
@@ -312,7 +312,7 @@ const DocumentsByStatus = ({ status, onSelectEntity }) => {
                 <div className="flex items-center">
                   <FileText className="h-5 w-5 text-gray-400 mr-3" />
                   <div>
-                    <p className="text-sm font-medium text-indigo-600 truncate">{doc.title}</p>
+                    <p className="text-sm font-medium text-brand truncate">{doc.title}</p>
                     <p className="text-sm text-gray-500">
                       {doc.entity_type} - {doc.document_type} - {getStatusLabel(doc.status)}
                     </p>
@@ -322,7 +322,7 @@ const DocumentsByStatus = ({ status, onSelectEntity }) => {
                   {doc.file && (
                     <button
                       onClick={() => window.open(doc.file, '_blank')}
-                      className="text-indigo-600 hover:text-indigo-900 text-sm"
+                      className="text-brand hover:text-brand-800 text-sm"
                     >
                       View
                     </button>
@@ -369,7 +369,7 @@ const AllDocuments = ({ onSelectEntity }) => {
 
   if (loading) {
     return <div className="flex items-center justify-center h-64">
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand"></div>
     </div>;
   }
 
@@ -399,7 +399,7 @@ const AllDocuments = ({ onSelectEntity }) => {
                 <div className="flex items-center">
                   <FileText className="h-5 w-5 text-gray-400 mr-3" />
                   <div>
-                    <p className="text-sm font-medium text-indigo-600 truncate">{doc.title}</p>
+                    <p className="text-sm font-medium text-brand truncate">{doc.title}</p>
                     <p className="text-sm text-gray-500">
                       {doc.entity_type} - {doc.document_type} - {doc.status}
                     </p>
@@ -409,7 +409,7 @@ const AllDocuments = ({ onSelectEntity }) => {
                   {doc.file && (
                     <button
                       onClick={() => window.open(doc.file, '_blank')}
-                      className="text-indigo-600 hover:text-indigo-900 text-sm"
+                      className="text-brand hover:text-brand-800 text-sm"
                     >
                       View
                     </button>
@@ -456,7 +456,7 @@ const UserDocuments = ({ onSelectEntity }) => {
 
   if (loading) {
     return <div className="flex items-center justify-center h-64">
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand"></div>
       <p className="ml-4">Loading users...</p>
     </div>;
   }
@@ -486,7 +486,7 @@ const UserDocuments = ({ onSelectEntity }) => {
               className="bg-white border border-gray-200 rounded-lg p-4 hover:shadow-md cursor-pointer transition-shadow"
             >
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 bg-indigo-100 rounded-full flex items-center justify-center">
+                <div className="w-12 h-12 bg-brand-100 rounded-full flex items-center justify-center">
                   <span className="text-xl">👤</span>
                 </div>
                 <div>
@@ -528,7 +528,7 @@ const VehicleDocuments = ({ onSelectEntity }) => {
 
   if (loading) {
     return <div className="flex items-center justify-center h-64">
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand"></div>
       <p className="ml-4">Loading vehicles...</p>
     </div>;
   }
@@ -600,7 +600,7 @@ const OrganizationDocuments = ({ onSelectEntity }) => {
 
   if (loading) {
     return <div className="flex items-center justify-center h-64">
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand"></div>
       <p className="ml-4">Loading organizations...</p>
     </div>;
   }

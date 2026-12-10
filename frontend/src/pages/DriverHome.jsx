@@ -101,7 +101,7 @@ export default function DriverHome() {
   return (
     <div className="min-h-screen bg-gray-100 pb-8">
       <LiveAlerts />
-      <header className="bg-[#1e3a8a] text-white px-4 pt-[max(env(safe-area-inset-top),1rem)] pb-4 flex items-center justify-between">
+      <header className="bg-brand text-white px-4 pt-[max(env(safe-area-inset-top),1rem)] pb-4 flex items-center justify-between">
         <div>
           <div className="text-xs text-white/70">Ascent Transport · Driver</div>
           <div className="font-semibold">{user?.first_name || user?.username}</div>
@@ -164,7 +164,7 @@ export default function DriverHome() {
                     <BigButton
                       onClick={() => navigateTo(place.lat, place.lng)}
                       disabled={place.lat == null}
-                      className="bg-[#1e3a8a] text-white"
+                      className="bg-brand text-white"
                     >
                       <Navigation size={18} /> Navigate
                     </BigButton>
@@ -209,7 +209,7 @@ export default function DriverHome() {
                   const p = stopPlace(s);
                   return (
                     <li key={s.id} className={`px-4 py-2.5 flex gap-3 text-sm ${s.completed_at ? "text-gray-400" : "text-gray-800"}`}>
-                      <span className={`w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-xs font-semibold ${s.completed_at ? "bg-teal text-white" : s === next ? "bg-[#1e3a8a] text-white" : "bg-gray-100"}`}>
+                      <span className={`w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-xs font-semibold ${s.completed_at ? "bg-teal text-white" : s === next ? "bg-brand text-white" : "bg-gray-100"}`}>
                         {s.completed_at ? "✓" : i + 1}
                       </span>
                       <span className="min-w-0">

@@ -50,7 +50,7 @@ export default function RateDelivery({ shipment, onRated }) {
       <input value={comment} onChange={(e) => setComment(e.target.value)} maxLength={500} placeholder="Anything to add? (optional)"
         className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
       {error && <p className="text-xs text-red-700">{error}</p>}
-      <button disabled={busy} className="bg-[#1e3a8a] text-white rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50">
+      <button disabled={busy} className="bg-brand text-white rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50">
         {busy ? "Saving…" : "Rate delivery"}
       </button>
     </form>

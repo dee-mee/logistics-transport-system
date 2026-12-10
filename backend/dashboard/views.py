@@ -13,6 +13,9 @@ from .serializers import (
 )
 from permissions.permissions import HasModuleAccess
 from permissions.models import PermissionGroup, RolePermission
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.views import APIView
+from .revenue import can_see_revenue, revenue_summary
 
 
 class DashboardWidgetViewSet(viewsets.ModelViewSet):
@@ -148,6 +151,8 @@ class DashboardWidgetViewSet(viewsets.ModelViewSet):
                 'height': 4
             }
         ]
+        if not can_see_revenue(request.user):
+            default_widgets = [w for w in default_widgets if w.get("data_query", {}).get("metric") != "total_revenue"]
         return Response(default_widgets)
 
 
@@ -345,8 +350,10 @@ class DashboardMetricsViewSet(viewsets.ViewSet):
         """Get comprehensive dashboard metrics."""
         organization = request.user.current_organization
         metrics = self._get_dashboard_metrics(organization)
-        serializer = DashboardMetricsSerializer(metrics)
-        return Response(serializer.data)
+        data = dict(DashboardMetricsSerializer(metrics).data)
+        if not can_see_revenue(request.user):
+            data.pop('total_revenue', None)
+        return Response(data)
     
     @action(detail=False, methods=['get'])
     def stats(self, request):
@@ -421,7 +428,7 @@ class DashboardMetricsViewSet(viewsets.ViewSet):
         if two_weeks_ago_expense > 0:
             expense_delta = ((week_ago_expense - two_weeks_ago_expense) / two_weeks_ago_expense) * 100
         
-        return Response({
+        response = {
             'totalOrders': {
                 'value': str(total_orders),
                 'delta': round(orders_delta, 1),
@@ -442,7 +449,10 @@ class DashboardMetricsViewSet(viewsets.ViewSet):
                 'delta': round(expense_delta, 1),
                 'deltaDirection': 'up' if expense_delta >= 0 else 'down'
             }
-        })
+        }
+        if not can_see_revenue(request.user):
+            response.pop('revenue')
+        return Response(response)
     
     @action(detail=False, methods=['get'])
     def active_orders(self, request):
@@ -507,7 +517,7 @@ class DashboardMetricsViewSet(viewsets.ViewSet):
                 'customer': shipment.customer.company_name if shipment.customer and shipment.customer.company_name else (shipment.customer.contact_name if shipment.customer else 'Unknown'),
                 'dateTime': shipment.created_at.strftime('%Y-%m-%d %H:%M'),
                 'type': 'Shipping',
-                'total': f'${shipment.price:,.2f}' if shipment.price else '$0.00',
+                'total': (f'KES {shipment.price:,.0f}' if shipment.price else 'KES 0') if can_see_revenue(request.user) else None,
                 'status': status_map.get(shipment.status, 'unknown')
             })
         
@@ -965,3 +975,17 @@ class DashboardMetricsViewSet(viewsets.ViewSet):
             'total_revenue': total_revenue,
             'on_time_delivery_rate': on_time_rate
         }
+
+
+class RevenueView(APIView):
+    """GET the organization's revenue (?months=1-24, default 6). Owners, admins and managers only."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if not can_see_revenue(request.user):
+            return Response({'error': 'Revenue is only available to owners, admins and managers.'}, status=403)
+        try:
+            months = min(max(int(request.query_params.get('months', 6)), 1), 24)
+        except ValueError:
+            months = 6
+        return Response(revenue_summary(request.user.current_organization, months))

@@ -26,6 +26,7 @@ const pageImporters = {
   Users: () => import("./pages/Users"),
   Organization: () => import("./pages/Organization"),
   Reports: () => import("./pages/Reports"),
+  Revenue: () => import("./pages/Revenue"),
   Documents: () => import("./pages/Documents"),
   DriverHome: () => import("./pages/DriverHome"),
 };
@@ -45,6 +46,7 @@ const Notifications = lazy(pageImporters.Notifications);
 const Users = lazy(pageImporters.Users);
 const Organization = lazy(pageImporters.Organization);
 const Reports = lazy(pageImporters.Reports);
+const Revenue = lazy(pageImporters.Revenue);
 const Documents = lazy(pageImporters.Documents);
 const DriverHome = lazy(pageImporters.DriverHome);
 const TrackShipment = lazy(() => import("./pages/TrackShipment"));
@@ -139,6 +141,7 @@ function AppRoutes() {
           <Route path="users" element={<Users />} />
           <Route path="organization" element={<Organization />} />
           <Route path="reports" element={<Reports />} />
+          <Route path="revenue" element={<Revenue />} />
           <Route path="documents" element={<Documents />} />
           <Route path="profile" element={<Profile />} />
           <Route path="settings" element={<Settings />} />

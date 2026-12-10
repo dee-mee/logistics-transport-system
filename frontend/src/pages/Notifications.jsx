@@ -99,7 +99,7 @@ function Notifications() {
         {unreadCount > 0 && (
           <button
             onClick={markAllAsRead}
-            className="flex items-center gap-2 bg-[#1e3a8a] text-white px-4 py-2 rounded-lg hover:bg-[#1e40af] transition-colors"
+            className="flex items-center gap-2 bg-brand text-white px-4 py-2 rounded-lg hover:bg-brand-600 transition-colors"
           >
             <Check size={16} /> Mark all as read
           </button>
@@ -109,19 +109,19 @@ function Notifications() {
       <div className="flex gap-2 mb-4">
         <button 
           onClick={() => setFilter('all')}
-          className={`text-sm font-medium px-4 py-2 rounded-lg ${filter === 'all' ? "bg-[#1e3a8a] text-white" : "bg-gray-100 text-gray-700"}`}
+          className={`text-sm font-medium px-4 py-2 rounded-lg ${filter === 'all' ? "bg-brand text-white" : "bg-gray-100 text-gray-700"}`}
         >
           All ({notifications.length})
         </button>
         <button 
           onClick={() => setFilter('unread')}
-          className={`text-sm font-medium px-4 py-2 rounded-lg ${filter === 'unread' ? "bg-[#1e3a8a] text-white" : "bg-gray-100 text-gray-700"}`}
+          className={`text-sm font-medium px-4 py-2 rounded-lg ${filter === 'unread' ? "bg-brand text-white" : "bg-gray-100 text-gray-700"}`}
         >
           Unread ({unreadCount})
         </button>
         <button 
           onClick={() => setFilter('read')}
-          className={`text-sm font-medium px-4 py-2 rounded-lg ${filter === 'read' ? "bg-[#1e3a8a] text-white" : "bg-gray-100 text-gray-700"}`}
+          className={`text-sm font-medium px-4 py-2 rounded-lg ${filter === 'read' ? "bg-brand text-white" : "bg-gray-100 text-gray-700"}`}
         >
           Read
         </button>
@@ -148,7 +148,7 @@ function Notifications() {
       <div className="bg-white border border-gray-200 overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center h-64">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#1e3a8a]"></div>
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand"></div>
           </div>
         ) : filteredNotifications.length === 0 ? (
           <div className="px-5 py-8 text-center text-sm text-gray-500">
@@ -197,7 +197,7 @@ function Notifications() {
                     <span className={`px-2 py-1 rounded-full text-xs ${
                       notification.read 
                         ? 'bg-gray-100 text-gray-600' 
-                        : 'bg-[#1e3a8a] text-white'
+                        : 'bg-brand text-white'
                     }`}>
                       {notification.read ? 'Read' : 'Unread'}
                     </span>

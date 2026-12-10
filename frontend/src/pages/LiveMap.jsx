@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
+import { Fragment, useState, useEffect } from 'react';
+import { formatAccuracy } from '../utils/role';
+import { MapContainer, TileLayer, Marker, Popup, Circle, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import client from '../api/client';
 import AnimatedMarker from '../components/AnimatedMarker';
@@ -197,7 +198,7 @@ const LiveMap = () => {
           <div className="relative">
             <button
               onClick={() => setShowFilterDropdown(!showFilterDropdown)}
-              className="flex items-center gap-2 px-4 py-2 bg-[#1e3a8a] text-white rounded-lg text-sm font-medium hover:bg-[#1e40af] transition-colors"
+              className="flex items-center gap-2 px-4 py-2 bg-brand text-white rounded-lg text-sm font-medium hover:bg-brand-600 transition-colors"
             >
               <span>🔍</span>
               Filters & Actions
@@ -214,7 +215,7 @@ const LiveMap = () => {
                       <select 
                         value={filters.status}
                         onChange={(e) => setFilters({...filters, status: e.target.value})}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-brand focus:border-transparent"
                       >
                         <option value="">All Status</option>
                         <option value="available">Available</option>
@@ -228,7 +229,7 @@ const LiveMap = () => {
                       <select 
                         value={filters.vehicleType}
                         onChange={(e) => setFilters({...filters, vehicleType: e.target.value})}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-brand focus:border-transparent"
                       >
                         <option value="">All Types</option>
                         <option value="truck">Truck</option>
@@ -242,7 +243,7 @@ const LiveMap = () => {
                       <select 
                         value={filters.driver}
                         onChange={(e) => setFilters({...filters, driver: e.target.value})}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-brand focus:border-transparent"
                       >
                         <option value="">All Drivers</option>
                         {[...new Set(vehicles.map(v => v.driver_name).filter(Boolean))].map(driver => (
@@ -269,7 +270,7 @@ const LiveMap = () => {
                           fetchLiveMapData({ first: true });
                           setShowFilterDropdown(false);
                         }}
-                        className="w-full px-3 py-2 bg-[#1e3a8a] text-white rounded-lg text-sm font-medium hover:bg-[#1e40af] transition-colors flex items-center justify-center gap-2"
+                        className="w-full px-3 py-2 bg-brand text-white rounded-lg text-sm font-medium hover:bg-brand-600 transition-colors flex items-center justify-center gap-2"
                       >
                         <span>🔄</span> Refresh Data
                       </button>
@@ -304,7 +305,14 @@ const LiveMap = () => {
             
             if (!lat || !lng || isNaN(lat) || isNaN(lng)) return null;
             
+            const accuracy = vehicle.accuracy_m;
             return (
+              <Fragment key={vehicle.vehicle_id}>
+              {accuracy > 50 && (
+                // where the truck could be: GPS is a few metres, a network guess can be kilometres
+                <Circle center={[lat, lng]} radius={accuracy}
+                  pathOptions={{ color: accuracy > 200 ? '#d97706' : '#2563eb', weight: 1, fillOpacity: 0.08, dashArray: accuracy > 200 ? '4 4' : undefined }} />
+              )}
               <AnimatedMarker
                 key={vehicle.vehicle_id}
                 position={[lat, lng]}
@@ -322,6 +330,11 @@ const LiveMap = () => {
                       {vehicle.driver_name && <div>Driver: {vehicle.driver_name}</div>}
                       {vehicle.speed_kmh && <div>Speed: {vehicle.speed_kmh} km/h</div>}
                       {vehicle.address && <div>📍 {vehicle.address}</div>}
+                      {accuracy != null && (
+                        <div className={accuracy > 200 ? 'text-amber-700' : ''}>
+                          {accuracy > 200 ? `Approximate position (${formatAccuracy(accuracy)})` : `GPS ${formatAccuracy(accuracy)}`}
+                        </div>
+                      )}
                       <div className="text-xs text-gray-500 mt-2">
                         Last update: {new Date(vehicle.last_update).toLocaleString()}
                       </div>
@@ -329,6 +342,7 @@ const LiveMap = () => {
                   </div>
                 </Popup>
               </AnimatedMarker>
+              </Fragment>
             );
           })}
         </MapContainer>
@@ -336,9 +350,9 @@ const LiveMap = () => {
         {/* Floating Vehicle List Panel */}
         {filteredVehicles.length > 0 && (
           <div className="absolute top-4 right-4 w-80 bg-white rounded-lg shadow-xl border border-gray-200 max-h-[calc(100vh-200px)] overflow-hidden z-[1000]">
-            <div className="px-4 py-3 border-b border-gray-200 flex items-center justify-between bg-gradient-to-r from-[#1e3a8a]/10 to-blue-100">
+            <div className="px-4 py-3 border-b border-gray-200 flex items-center justify-between bg-gradient-to-r from-brand/10 to-blue-100">
               <h3 className="font-semibold text-gray-800">Fleet Vehicles</h3>
-              <span className="text-xs bg-[#1e3a8a] text-white px-2 py-1 rounded-full">
+              <span className="text-xs bg-brand text-white px-2 py-1 rounded-full">
                 {filteredVehicles.length}
               </span>
             </div>
@@ -349,7 +363,7 @@ const LiveMap = () => {
                     key={vehicle.vehicle_id}
                     className={`p-3 rounded-lg border cursor-pointer transition-all hover:shadow-md ${
                       selectedVehicle?.vehicle_id === vehicle.vehicle_id
-                        ? 'border-[#1e3a8a] bg-blue-50 shadow-md'
+                        ? 'border-brand bg-blue-50 shadow-md'
                         : 'border-gray-200 hover:border-blue-300'
                     }`}
                     onClick={() => {
@@ -396,7 +410,7 @@ const LiveMap = () => {
         {/* Selected Vehicle Details Panel */}
         {selectedVehicle && (
           <div className="absolute bottom-4 right-4 w-80 bg-white rounded-lg shadow-xl border border-gray-200 z-[1000]">
-            <div className="px-4 py-3 border-b border-gray-200 bg-gradient-to-r from-[#1e3a8a]/10 to-blue-100 flex items-center justify-between">
+            <div className="px-4 py-3 border-b border-gray-200 bg-gradient-to-r from-brand/10 to-blue-100 flex items-center justify-between">
               <h3 className="font-semibold text-gray-800">Vehicle Details</h3>
               <button
                 onClick={() => setSelectedVehicle(null)}
@@ -446,6 +460,15 @@ const LiveMap = () => {
                   </div>
                 )}
                 
+                {selectedVehicle.accuracy_m != null && (
+                  <div className={`p-3 rounded-lg text-sm ${selectedVehicle.accuracy_m > 200 ? 'bg-amber-50 text-amber-800' : 'bg-gray-50 text-gray-800'}`}>
+                    <div className="text-xs text-gray-500 mb-1">Position accuracy</div>
+                    {selectedVehicle.accuracy_m > 200
+                      ? `Approximate, ${formatAccuracy(selectedVehicle.accuracy_m)}: the driver's device gave a network estimate, not GPS`
+                      : `GPS, ${formatAccuracy(selectedVehicle.accuracy_m)}`}
+                  </div>
+                )}
+
                 <div className="text-xs text-gray-500 pt-2 border-t border-gray-200">
                   Last Update: {new Date(selectedVehicle.last_update).toLocaleString()}
                 </div>
@@ -459,7 +482,7 @@ const LiveMap = () => {
                       setMapZoom(13);
                     }
                   }}
-                  className="w-full px-3 py-2 bg-[#1e3a8a] text-white rounded-lg text-sm font-medium hover:bg-[#1e40af] transition-colors flex items-center justify-center gap-2"
+                  className="w-full px-3 py-2 bg-brand text-white rounded-lg text-sm font-medium hover:bg-brand-600 transition-colors flex items-center justify-center gap-2"
                 >
                   <span>🎯</span> Center on Map
                 </button>

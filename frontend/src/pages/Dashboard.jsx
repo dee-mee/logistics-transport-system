@@ -22,8 +22,6 @@ export default function Dashboard() {
     totalOrders: { value: '0', delta: 0, deltaDirection: 'up' },
     totalShipments: { value: '0', delta: 0, deltaDirection: 'up' },
     inTransit: { value: '0', delta: 0, deltaDirection: 'up' },
-    revenue: { value: '$0', delta: 0, deltaDirection: 'up' },
-    distanceCovered: { value: '0 km', delta: 0, deltaDirection: 'up' },
   });
   
   // Active orders data (real shipments)
@@ -107,33 +105,10 @@ export default function Dashboard() {
         const activeShipmentsCount = activeShipments.length;
         const inTransitShipments = activeShipments.filter(s => s.status === 'in_transit').length;
         
-        // Calculate revenue from delivered shipments only (more realistic)
-        // For managers, use statsShipments (in_transit only)
-        const deliveredShipments = roleOf(user) === 'manager'
-          ? statsShipments.filter(s => s.status === 'in_transit')
-          : shipments.filter(s => s.status === 'delivered');
-        const totalRevenue = deliveredShipments.reduce((sum, s) => sum + (parseFloat(s.price) || 0), 0);
-        
-        // Calculate total distance covered using haversine formula
-        // For managers, use in_transit shipments; for others, use delivered shipments
-        let totalDistanceKm = 0;
-        deliveredShipments.forEach(shipment => {
-          if (shipment.pickup_lat && shipment.pickup_lng &&
-              shipment.dropoff_lat && shipment.dropoff_lng) {
-            const pickup = [parseFloat(shipment.pickup_lat), parseFloat(shipment.pickup_lng)];
-            const dropoff = [parseFloat(shipment.dropoff_lat), parseFloat(shipment.dropoff_lng)];
-            const distance = haversineKm(pickup, dropoff);
-            totalDistanceKm += distance;
-          }
-        });
-        
-        
         setStats({
           totalOrders: { value: totalShipments.toString(), delta: 0, deltaDirection: 'up' },
           totalShipments: { value: totalShipments.toString(), delta: 0, deltaDirection: 'up' },
           inTransit: { value: inTransitShipments.toString(), delta: 0, deltaDirection: 'up' },
-          revenue: { value: `$${totalRevenue.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`, delta: 0, deltaDirection: 'up' },
-          distanceCovered: { value: `${totalDistanceKm.toFixed(1)} km`, delta: 0, deltaDirection: 'up' },
         });
         
         // Select first shipment if none selected, prefer in_transit shipments
@@ -309,8 +284,8 @@ export default function Dashboard() {
         )}
       </div>
       
-      {/* Stat Cards Row */}
-      <div className="grid grid-cols-5 gap-6 mb-8">
+      {/* Stat Cards Row (money lives on the Revenue page, for owners, admins and managers) */}
+      <div className="grid grid-cols-3 gap-6 mb-8">
         <StatCard 
           label="Total Orders" 
           value={stats.totalOrders.value}
@@ -329,29 +304,17 @@ export default function Dashboard() {
           delta={stats.inTransit.delta}
           deltaDirection={stats.inTransit.deltaDirection}
         />
-        <StatCard 
-          label="Revenue" 
-          value={stats.revenue.value}
-          delta={stats.revenue.delta}
-          deltaDirection={stats.revenue.deltaDirection}
-        />
-        <StatCard
-          label="Distance Covered"
-          value={stats.distanceCovered.value}
-          delta={stats.distanceCovered.delta}
-          deltaDirection={stats.distanceCovered.deltaDirection}
-        />
       </div>
       
       {/* Active Orders Section */}
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-semibold text-gray-900">Active Shipments</h2>
         {roleOf(user) === 'driver' ? (
-          <Link to="/trips" className="text-sm text-[#1e3a8a] hover:underline">
+          <Link to="/trips" className="text-sm text-brand hover:underline">
             View all trips
           </Link>
         ) : (
-          <Link to="/shipments" className="text-sm text-[#1e3a8a] hover:underline">
+          <Link to="/shipments" className="text-sm text-brand hover:underline">
             View all
           </Link>
         )}
@@ -412,11 +375,11 @@ export default function Dashboard() {
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-semibold text-gray-900">Recent Activity</h2>
         {roleOf(user) === 'driver' ? (
-          <Link to="/trips" className="text-sm text-[#1e3a8a] hover:underline">
+          <Link to="/trips" className="text-sm text-brand hover:underline">
             View all trips
           </Link>
         ) : (
-          <Link to="/shipments" className="text-sm text-[#1e3a8a] hover:underline">
+          <Link to="/shipments" className="text-sm text-brand hover:underline">
             View all
           </Link>
         )}

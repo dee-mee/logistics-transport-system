@@ -247,7 +247,7 @@ function Users() {
         </div>
         <button
           onClick={handleAddModalOpen}
-          className="flex items-center gap-2 bg-[#1e3a8a] text-white px-4 py-2 rounded-lg hover:bg-[#1e40af] transition-colors"
+          className="flex items-center gap-2 bg-brand text-white px-4 py-2 rounded-lg hover:bg-brand-600 transition-colors"
         >
           <UserPlus size={16} /> Add User
         </button>
@@ -262,14 +262,14 @@ function Users() {
               placeholder="Search users..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
+              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent"
             />
           </div>
         </div>
 
         {loading ? (
           <div className="flex items-center justify-center h-64">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#1e3a8a]"></div>
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand"></div>
           </div>
         ) : filteredUsers.length === 0 ? (
           <div className="px-5 py-8 text-center text-sm text-gray-500">
@@ -294,7 +294,7 @@ function Users() {
                 <tr key={user.id} className="border-b border-gray-200 last:border-0 hover:bg-gray-50">
                   <td className="px-5 py-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-[#1e3a8a] text-white flex items-center justify-center text-sm font-medium">
+                      <div className="w-8 h-8 rounded-full bg-brand text-white flex items-center justify-center text-sm font-medium">
                         {user.first_name?.[0] || user.username?.[0] || 'U'}
                       </div>
                       <div>
@@ -473,7 +473,7 @@ function Users() {
               <button
                 onClick={handleAddUser}
                 disabled={isAddingUser}
-                className="px-4 py-2 bg-[#1e3a8a] text-white rounded-lg text-sm hover:bg-[#1e40af] disabled:opacity-50"
+                className="px-4 py-2 bg-brand text-white rounded-lg text-sm hover:bg-brand-600 disabled:opacity-50"
               >
                 {isAddingUser ? 'Adding...' : 'Add User'}
               </button>
@@ -589,7 +589,7 @@ function Users() {
               <button
                 onClick={handleEditUser}
                 disabled={isUpdatingUser}
-                className="px-4 py-2 bg-[#1e3a8a] text-white rounded-lg text-sm hover:bg-[#1e40af] disabled:opacity-50"
+                className="px-4 py-2 bg-brand text-white rounded-lg text-sm hover:bg-brand-600 disabled:opacity-50"
               >
                 {isUpdatingUser ? 'Saving...' : 'Save Changes'}
               </button>

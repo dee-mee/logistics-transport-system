@@ -50,7 +50,7 @@ export default function ShipmentChat({ shipmentId, height = "h-64" }) {
         {messages.length === 0 && <p className="text-xs text-gray-400 text-center mt-6">No messages yet.</p>}
         {messages.map((m) => (
           <div key={m.id} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
-            <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm ${m.mine ? "bg-[#1e3a8a] text-white rounded-br-sm" : "bg-white border rounded-bl-sm"}`}>
+            <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm ${m.mine ? "bg-brand text-white rounded-br-sm" : "bg-white border rounded-bl-sm"}`}>
               {!m.mine && (
                 <div className="text-[11px] font-semibold text-gray-500 mb-0.5">
                   {m.sender_name} · {ROLE_LABEL[m.sender_role] || m.sender_role}
@@ -68,7 +68,7 @@ export default function ShipmentChat({ shipmentId, height = "h-64" }) {
       <form onSubmit={send} className="flex gap-2 mt-2">
         <input value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a message…" maxLength={2000}
           className="flex-1 min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm" />
-        <button disabled={sending || !body.trim()} className="bg-[#1e3a8a] text-white rounded-lg px-3 disabled:opacity-50" title="Send">
+        <button disabled={sending || !body.trim()} className="bg-brand text-white rounded-lg px-3 disabled:opacity-50" title="Send">
           <Send size={16} />
         </button>
       </form>

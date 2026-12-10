@@ -131,7 +131,7 @@ const DocumentList = ({ entityType, entityId, entityName }) => {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand"></div>
       </div>
     );
   }
@@ -145,7 +145,7 @@ const DocumentList = ({ entityType, entityId, entityName }) => {
         </div>
         <button
           onClick={() => setShowUploadModal(true)}
-          className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 flex items-center gap-2"
+          className="px-4 py-2 bg-brand text-white rounded-md hover:bg-brand-600 flex items-center gap-2"
         >
           <FileText className="w-4 h-4" />
           Upload Document
@@ -162,31 +162,31 @@ const DocumentList = ({ entityType, entityId, entityName }) => {
       <div className="flex items-center gap-2 border-b border-gray-200">
         <button
           onClick={() => setFilter('all')}
-          className={`px-4 py-2 border-b-2 font-medium ${filter === 'all' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+          className={`px-4 py-2 border-b-2 font-medium ${filter === 'all' ? 'border-brand text-brand' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
         >
           All ({documents.length})
         </button>
         <button
           onClick={() => setFilter('valid')}
-          className={`px-4 py-2 border-b-2 font-medium ${filter === 'valid' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+          className={`px-4 py-2 border-b-2 font-medium ${filter === 'valid' ? 'border-brand text-brand' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
         >
           Valid ({documents.filter(d => d.status === 'valid').length})
         </button>
         <button
           onClick={() => setFilter('expiring_soon')}
-          className={`px-4 py-2 border-b-2 font-medium ${filter === 'expiring_soon' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+          className={`px-4 py-2 border-b-2 font-medium ${filter === 'expiring_soon' ? 'border-brand text-brand' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
         >
           Expiring Soon ({documents.filter(d => d.status === 'expiring_soon').length})
         </button>
         <button
           onClick={() => setFilter('expired')}
-          className={`px-4 py-2 border-b-2 font-medium ${filter === 'expired' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+          className={`px-4 py-2 border-b-2 font-medium ${filter === 'expired' ? 'border-brand text-brand' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
         >
           Expired ({documents.filter(d => d.status === 'expired').length})
         </button>
         <button
           onClick={() => setFilter('pending')}
-          className={`px-4 py-2 border-b-2 font-medium ${filter === 'pending' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+          className={`px-4 py-2 border-b-2 font-medium ${filter === 'pending' ? 'border-brand text-brand' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
         >
           Pending ({documents.filter(d => d.status === 'pending').length})
         </button>
@@ -261,7 +261,7 @@ const DocumentList = ({ entityType, entityId, entityName }) => {
                       {document.file && (
                         <button
                           onClick={() => window.open(document.file, '_blank')}
-                          className="text-indigo-600 hover:text-indigo-900"
+                          className="text-brand hover:text-brand-800"
                           title="Download"
                         >
                           <Download className="w-4 h-4" />
@@ -270,7 +270,7 @@ const DocumentList = ({ entityType, entityId, entityName }) => {
                       {document.file && (
                         <button
                           onClick={() => window.open(document.file, '_blank')}
-                          className="text-indigo-600 hover:text-indigo-900"
+                          className="text-brand hover:text-brand-800"
                           title="View"
                         >
                           <Eye className="w-4 h-4" />

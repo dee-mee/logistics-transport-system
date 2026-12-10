@@ -86,7 +86,7 @@ export default function LiveAlerts() {
       <div className="fixed bottom-4 right-4 z-[1500] space-y-2 w-80">
         {toasts.map((note) => (
           <div key={note.id} className="bg-white border border-gray-200 rounded-lg shadow-xl p-3 flex gap-3">
-            <Bell size={16} className="text-[#1e3a8a] mt-0.5 shrink-0" />
+            <Bell size={16} className="text-brand mt-0.5 shrink-0" />
             <div className="flex-1 min-w-0">
               <div className="text-sm font-semibold text-gray-900 truncate">{note.title}</div>
               <div className="text-xs text-gray-600 line-clamp-2">{note.message}</div>

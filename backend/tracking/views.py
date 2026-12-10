@@ -124,6 +124,36 @@ class ShipmentStatusEventViewSet(viewsets.ModelViewSet):
             )
 
 
+SOS_LAST_KNOWN_MAX_AGE = timedelta(minutes=30)
+
+
+# Browsers without Wi-Fi/GPS location (e.g. Brave on a computer) look up the internet
+# address instead and get a city's official centre point, rounded to 4 decimals, with a
+# made-up "1 m" accuracy. Treat those as what they are: city-level guesses.
+CITY_LEVEL_ACCURACY_M = 20000
+
+
+def _looks_like_city_lookup(lat, lng):
+    return all(abs(v * 1e4 - round(v * 1e4)) < 1e-6 for v in (float(lat), float(lng)))
+
+
+def _trusted_accuracy(lat, lng, reported):
+    if lat is not None and lng is not None and _looks_like_city_lookup(lat, lng):
+        return CITY_LEVEL_ACCURACY_M
+    return reported
+
+
+def _accuracy(value):
+    """Accuracy in whole metres from the device, or None when missing or nonsense."""
+    try:
+        metres = float(value)
+    except (TypeError, ValueError):
+        return None
+    if metres != metres or metres < 0:  # NaN or negative
+        return None
+    return min(int(round(metres)), 1_000_000)
+
+
 class VehicleLocationPingViewSet(viewsets.ModelViewSet):
     """ViewSet for managing manual vehicle location updates from drivers."""
     module = PermissionGroup.Module.TRACKING
@@ -171,6 +201,9 @@ class VehicleLocationPingViewSet(viewsets.ModelViewSet):
             return Response({'error': 'Coordinates are out of range'}, status=status.HTTP_400_BAD_REQUEST)
 
         optional = {}
+        accuracy = _trusted_accuracy(lat, lng, _accuracy(request.data.get('accuracy_m')))
+        if accuracy is not None:
+            optional['accuracy_m'] = accuracy
         for field in ('speed_kmh', 'heading_deg', 'odometer_km'):
             value = request.data.get(field)
             if value in (None, ''):
@@ -217,6 +250,7 @@ class VehicleLocationPingViewSet(viewsets.ModelViewSet):
             'location_id': location_ping.id,
             'lat': lat,
             'lng': lng,
+            'accuracy_m': accuracy,
             'address': address
         })
 
@@ -336,6 +370,7 @@ class VehicleLocationPingViewSet(viewsets.ModelViewSet):
                 'last_update': location.recorded_at.isoformat(),
                 'vehicle_type': location.vehicle.vehicle_type,
                 'address': location.address,
+                'accuracy_m': location.accuracy_m,
                 'status_update': location.status_update
             })
         
@@ -431,12 +466,30 @@ class GPSAlertViewSet(viewsets.ModelViewSet):
         ).order_by('-status').first()
         vehicle = driver.assigned_vehicle or (shipment.vehicle if shipment else None)
 
-        lat = request.data.get('lat') or None
-        lng = request.data.get('lng') or None
+        try:
+            lat = round(float(request.data.get('lat')), 6)
+            lng = round(float(request.data.get('lng')), 6)
+            if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+                raise ValueError
+        except (TypeError, ValueError):
+            lat = lng = None
+        accuracy = _trusted_accuracy(lat, lng, _accuracy(request.data.get('accuracy_m')))
+        location_at = timezone.now() if lat is not None else None
+        address = (request.data.get('address') or '')[:255]
+
+        # The phone couldn't get a fix: use the truck's last position, but only a recent one,
+        # and say how old it is. An old position would send help to the wrong place.
         if lat is None and vehicle is not None:
-            last = VehicleLocationPing.objects.filter(vehicle=vehicle).order_by('-recorded_at').first()
+            last = VehicleLocationPing.objects.filter(
+                vehicle=vehicle, lat__isnull=False,
+                recorded_at__gte=timezone.now() - SOS_LAST_KNOWN_MAX_AGE,
+            ).order_by('-recorded_at').first()
             if last:
-                lat, lng = last.lat, last.lng
+                lat, lng, accuracy, location_at = last.lat, last.lng, last.accuracy_m, last.recorded_at
+                local = timezone.localtime(last.recorded_at).strftime('%H:%M')
+                address = f"Last known position at {local} (phone had no GPS fix)"
+            else:
+                address = "Location unavailable: the phone had no GPS fix"
 
         name = request.user.get_full_name() or request.user.username
         alert = GPSAlert.objects.create(
@@ -450,7 +503,9 @@ class GPSAlertViewSet(viewsets.ModelViewSet):
             description=request.data.get('message') or f"{name} pressed the SOS button and needs help.",
             lat=lat,
             lng=lng,
-            address=(request.data.get('address') or '')[:255],
+            accuracy_m=accuracy,
+            location_at=location_at,
+            address=address,
         )
         return Response(GPSAlertSerializerV2(alert).data, status=status.HTTP_201_CREATED)
 

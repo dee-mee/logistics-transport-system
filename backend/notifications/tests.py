@@ -1,3 +1,4 @@
+from rest_framework.test import APITestCase
 import json
 from unittest.mock import MagicMock, patch
 
@@ -106,3 +107,22 @@ class PushDeliveryTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             NotificationService.send_notification(self.dispatcher, Notification.NotificationType.GPS_ALERT, 'Hi', 'There')
         self.assertEqual(send_web.call_count, 1)
+
+
+class BellShowsEachAlertOnceTests(APITestCase):
+    def test_email_and_sms_copies_are_not_listed(self):
+        from factories import client_for, make_org, make_user
+        from notifications.models import Notification
+        org = make_org()
+        user = make_user(org, 'dispatcher')
+        Notification.objects.filter(user=user).delete()  # the welcome message
+        for channel in ('in_app', 'email', 'sms'):
+            Notification.objects.create(user=user, type='info', title='SOS', message='x', channel=channel)
+        api = client_for(user)
+        rows = api.get('/api/notifications/').data
+        rows = rows.get('results', rows) if isinstance(rows, dict) else rows
+        self.assertEqual(len(rows), 1, [(r['title'], r.get('channel')) for r in rows])
+        self.assertEqual(api.get('/api/notifications/unread_count/').data['unread_count'], 1)
+        log = api.get('/api/notifications/?channel=email').data
+        log = log.get('results', log) if isinstance(log, dict) else log
+        self.assertEqual(len(log), 1)

@@ -97,4 +97,5 @@ class LiveMapDataSerializer(serializers.Serializer):
     last_update = serializers.DateTimeField()
     vehicle_type = serializers.CharField()
     address = serializers.CharField(allow_null=True)
+    accuracy_m = serializers.IntegerField(allow_null=True, required=False)
     status_update = serializers.CharField(allow_null=True)

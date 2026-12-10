@@ -53,7 +53,7 @@ function StopRow({ stop, index, canComplete, busy, onComplete }) {
           </div>
         ) : canComplete && (
           <button onClick={() => onComplete(stop)} disabled={busy}
-            className="mt-2 inline-flex items-center gap-1.5 bg-ink text-white rounded-lg px-3 py-1.5 text-xs font-medium hover:bg-ink-700 disabled:opacity-50">
+            className="mt-2 inline-flex items-center gap-1.5 bg-brand text-white rounded-lg px-3 py-1.5 text-xs font-medium hover:bg-brand-600 disabled:opacity-50">
             {isPickup ? <><PackageCheck size={14} /> Confirm pickup</> : <><CheckCircle size={14} /> Deliver</>}
           </button>
         )}
@@ -288,7 +288,7 @@ export default function Trips() {
                       {t.status === "in_progress" && (
                         <div className="flex gap-2">
                           <button onClick={() => setSelectedTrip(t)}
-                            className="flex items-center gap-1 bg-ink text-white px-3 py-1 rounded text-sm hover:bg-ink-700">
+                            className="flex items-center gap-1 bg-brand text-white px-3 py-1 rounded text-sm hover:bg-brand-600">
                             Stops
                           </button>
                           <button

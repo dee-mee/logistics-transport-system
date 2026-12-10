@@ -1,6 +1,7 @@
 import { registerPlugin } from "@capacitor/core";
 import client from "../api/client";
 import { isNativeApp } from "./platform";
+import { locationErrorMessage, trustedAccuracy } from "../utils/role";
 
 // Continuous driver location sharing, like a ride-hailing driver app.
 //
@@ -15,6 +16,9 @@ import { isNativeApp } from "./platform";
 const MOVING_INTERVAL_MS = 15 * 1000;
 const PARKED_INTERVAL_MS = 2 * 60 * 1000;
 const MIN_MOVE_M = 25;
+// Readings worse than this are Wi-Fi/network guesses. Don't let one replace a good GPS
+// position on the map, unless nothing better has come for a while.
+const ROUGH_ACCURACY_M = 200;
 
 const BackgroundGeolocation = registerPlugin("BackgroundGeolocation");
 
@@ -28,12 +32,16 @@ function metersBetween(a, b) {
 }
 
 function createSender(onSent, onError) {
-  let last = null; // { lat, lng, at }
+  let last = null; // { lat, lng, accuracy, at }
   let sending = false;
 
   return async function maybeSend(fix) {
     const now = Date.now();
     if (sending) return;
+    const rough = fix.accuracy != null && fix.accuracy > ROUGH_ACCURACY_M;
+    if (rough && last && last.accuracy != null && last.accuracy <= ROUGH_ACCURACY_M && now - last.at < PARKED_INTERVAL_MS) {
+      return; // keep the good GPS position rather than jumping to a network guess
+    }
     if (last) {
       const moved = metersBetween(last, fix);
       const since = now - last.at;
@@ -45,12 +53,13 @@ function createSender(onSent, onError) {
       await client.post("/tracking/location-pings/report_location/", {
         lat: fix.lat.toFixed(6),
         lng: fix.lng.toFixed(6),
+        accuracy_m: fix.accuracy != null ? Math.round(fix.accuracy) : undefined,
         speed_kmh: fix.speed != null && fix.speed >= 0 ? (fix.speed * 3.6).toFixed(1) : undefined,
         heading_deg: fix.bearing != null && !Number.isNaN(fix.bearing) ? fix.bearing.toFixed(1) : undefined,
         address: "Live location",
       });
-      last = { lat: fix.lat, lng: fix.lng, at: now };
-      onSent?.(new Date(now));
+      last = { lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, at: now };
+      onSent?.(new Date(now), fix.accuracy);
     } catch (err) {
       onError?.(err);
     } finally {
@@ -91,7 +100,7 @@ export async function startLocationSharing({ onSent, onError } = {}) {
           }
           return;
         }
-        latest = { lat: location.latitude, lng: location.longitude, speed: location.speed, bearing: location.bearing };
+        latest = { lat: location.latitude, lng: location.longitude, accuracy: location.accuracy, speed: location.speed, bearing: location.bearing };
         send(latest);
       }
     );
@@ -102,17 +111,21 @@ export async function startLocationSharing({ onSent, onError } = {}) {
     };
   }
 
-  if (!navigator.geolocation) {
-    onError?.(new Error("This browser can't share location."));
+  if (window.isSecureContext === false || !navigator.geolocation) {
+    onError?.(new Error(locationErrorMessage(window.isSecureContext === false ? "insecure" : "unsupported")));
     return () => {};
   }
   const watchId = navigator.geolocation.watchPosition(
     (pos) => {
-      latest = { lat: pos.coords.latitude, lng: pos.coords.longitude, speed: pos.coords.speed, bearing: pos.coords.heading };
+      latest = {
+        lat: pos.coords.latitude, lng: pos.coords.longitude,
+        accuracy: trustedAccuracy(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
+        speed: pos.coords.speed, bearing: pos.coords.heading,
+      };
       send(latest);
     },
-    (err) => onError?.(new Error(err.code === 1 ? "Location access was denied. Allow it in the browser settings." : "Couldn't read your location.")),
-    { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 }
+    (err) => onError?.(new Error(locationErrorMessage(err.code === 1 ? "denied" : err.code === 2 ? "unavailable" : "timeout"))),
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
   );
   heartbeat();
   return () => {

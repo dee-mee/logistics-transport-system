@@ -169,14 +169,14 @@ function Reports() {
           <select
             value={dateRange}
             onChange={(e) => setDateRange(e.target.value)}
-            className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]"
+            className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand"
           >
             <option value="7">Last 7 days</option>
             <option value="30">Last 30 days</option>
             <option value="90">Last 90 days</option>
             <option value="365">Last year</option>
           </select>
-          <button className="flex items-center gap-2 bg-[#1e3a8a] text-white px-4 py-2 rounded-lg hover:bg-[#1e40af] transition-colors">
+          <button className="flex items-center gap-2 bg-brand text-white px-4 py-2 rounded-lg hover:bg-brand-600 transition-colors">
             <Filter size={16} /> Advanced Filters
           </button>
         </div>
@@ -190,7 +190,7 @@ function Reports() {
 
       {loading ? (
         <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#1e3a8a]"></div>
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand"></div>
         </div>
       ) : (
         <div className="space-y-6">
@@ -201,28 +201,28 @@ function Reports() {
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div className="bg-gray-50 rounded-lg p-4">
                   <div className="flex items-center gap-2 mb-2">
-                    <FileText className="text-[#1e3a8a]" size={20} />
+                    <FileText className="text-brand" size={20} />
                     <span className="text-sm text-gray-600">Total Reports</span>
                   </div>
                   <div className="text-2xl font-semibold text-gray-900">{statistics.total_reports}</div>
                 </div>
                 <div className="bg-gray-50 rounded-lg p-4">
                   <div className="flex items-center gap-2 mb-2">
-                    <Calendar className="text-[#1e3a8a]" size={20} />
+                    <Calendar className="text-brand" size={20} />
                     <span className="text-sm text-gray-600">Generated Today</span>
                   </div>
                   <div className="text-2xl font-semibold text-gray-900">{statistics.generated_today}</div>
                 </div>
                 <div className="bg-gray-50 rounded-lg p-4">
                   <div className="flex items-center gap-2 mb-2">
-                    <Download className="text-[#1e3a8a]" size={20} />
+                    <Download className="text-brand" size={20} />
                     <span className="text-sm text-gray-600">Downloads This Week</span>
                   </div>
                   <div className="text-2xl font-semibold text-gray-900">{statistics.downloads_week}</div>
                 </div>
                 <div className="bg-gray-50 rounded-lg p-4">
                   <div className="flex items-center gap-2 mb-2">
-                    <TrendingUp className="text-[#1e3a8a]" size={20} />
+                    <TrendingUp className="text-brand" size={20} />
                     <span className="text-sm text-gray-600">Active Schedules</span>
                   </div>
                   <div className="text-2xl font-semibold text-gray-900">{statistics.active_schedules}</div>
@@ -235,7 +235,7 @@ function Reports() {
           {reportCategories.map((category) => (
             <div key={category.name}>
               <h2 className="text-lg font-medium text-gray-900 mb-3 flex items-center gap-2">
-                <category.icon size={20} className="text-[#1e3a8a]" />
+                <category.icon size={20} className="text-brand" />
                 {category.name}
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -249,8 +249,8 @@ function Reports() {
                       className="bg-white border border-gray-200 rounded-lg p-5 hover:shadow-md transition-shadow"
                     >
                       <div className="flex items-start justify-between mb-3">
-                        <div className="w-10 h-10 rounded-lg bg-[#1e3a8a]/10 flex items-center justify-center">
-                          <Icon size={20} className="text-[#1e3a8a]" />
+                        <div className="w-10 h-10 rounded-lg bg-brand/10 flex items-center justify-center">
+                          <Icon size={20} className="text-brand" />
                         </div>
                         {existingReport && (
                           <span className={`px-2 py-1 rounded-full text-xs ${
@@ -272,7 +272,7 @@ function Reports() {
                           <button
                             onClick={() => generateReport(existingReport.id)}
                             disabled={existingReport.status === 'generating'}
-                            className="flex-1 flex items-center justify-center gap-1 px-3 py-2 bg-[#1e3a8a] text-white rounded-lg text-sm hover:bg-[#1e40af] transition-colors disabled:opacity-50"
+                            className="flex-1 flex items-center justify-center gap-1 px-3 py-2 bg-brand text-white rounded-lg text-sm hover:bg-brand-600 transition-colors disabled:opacity-50"
                           >
                             <FileText size={14} /> {existingReport.status === 'generating' ? 'Generating...' : 'Regenerate'}
                           </button>
@@ -288,7 +288,7 @@ function Reports() {
                       ) : (
                         <button
                           onClick={() => createReport(reportTemplate.type)}
-                          className="w-full flex items-center justify-center gap-1 px-3 py-2 bg-[#1e3a8a] text-white rounded-lg text-sm hover:bg-[#1e40af] transition-colors"
+                          className="w-full flex items-center justify-center gap-1 px-3 py-2 bg-brand text-white rounded-lg text-sm hover:bg-brand-600 transition-colors"
                         >
                           <FileText size={14} /> Create Report
                         </button>
@@ -310,8 +310,8 @@ function Reports() {
                   return (
                     <div key={report.id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-[#1e3a8a]/10 flex items-center justify-center">
-                          <Icon size={16} className="text-[#1e3a8a]" />
+                        <div className="w-8 h-8 rounded-lg bg-brand/10 flex items-center justify-center">
+                          <Icon size={16} className="text-brand" />
                         </div>
                         <div>
                           <p className="font-medium text-gray-900">{report.name}</p>

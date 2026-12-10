@@ -36,7 +36,10 @@ class VehicleLocationPing(models.Model):
     lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     address = models.CharField(max_length=255, blank=True)
-    
+    accuracy_m = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="How far off the position may be, in metres, as the device reported it. GPS: ~5-30 m; Wi-Fi/IP: up to km.")
+
     # Movement data (reported by driver)
     speed_kmh = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
     heading_deg = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
@@ -155,6 +158,12 @@ class GPSAlert(models.Model):
     lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     address = models.CharField(max_length=255, blank=True)
+    accuracy_m = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="How far off the position may be, in metres, as the device reported it. GPS: ~5-30 m; Wi-Fi/IP: up to km.")
+    location_at = models.DateTimeField(
+        null=True, blank=True,
+        help_text="When the position was taken. Older than the alert when the phone couldn't get a fix and the last known position was used.")
     
     # Related entities
     driver = models.ForeignKey('fleet.Driver', on_delete=models.SET_NULL, null=True, blank=True, related_name='gps_alerts')

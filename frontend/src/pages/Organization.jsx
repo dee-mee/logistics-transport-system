@@ -86,7 +86,7 @@ function Organization() {
         </div>
         <button
           onClick={() => setShowAddModal(true)}
-          className="flex items-center gap-2 bg-[#1e3a8a] text-white px-4 py-2 rounded-lg hover:bg-[#1e40af] transition-colors"
+          className="flex items-center gap-2 bg-brand text-white px-4 py-2 rounded-lg hover:bg-brand-600 transition-colors"
         >
           <Plus size={16} /> Add Organization
         </button>
@@ -101,14 +101,14 @@ function Organization() {
               placeholder="Search organizations..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
+              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent"
             />
           </div>
         </div>
 
         {loading ? (
           <div className="flex items-center justify-center h-64">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#1e3a8a]"></div>
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand"></div>
           </div>
         ) : filteredOrgs.length === 0 ? (
           <div className="px-5 py-8 text-center text-sm text-gray-500">
@@ -132,7 +132,7 @@ function Organization() {
                 <tr key={org.id} className="border-b border-gray-200 last:border-0 hover:bg-gray-50">
                   <td className="px-5 py-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-[#1e3a8a] text-white flex items-center justify-center">
+                      <div className="w-10 h-10 rounded-lg bg-brand text-white flex items-center justify-center">
                         <Building2 size={20} />
                       </div>
                       <div>
@@ -267,7 +267,7 @@ function Organization() {
               <button
                 onClick={handleCreateOrganization}
                 disabled={creating || !formData.name || !formData.email}
-                className="px-4 py-2 bg-[#1e3a8a] text-white rounded-lg text-sm hover:bg-[#1e40af] disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-4 py-2 bg-brand text-white rounded-lg text-sm hover:bg-brand-600 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {creating ? 'Creating...' : 'Add Organization'}
               </button>
@@ -333,7 +333,7 @@ function Organization() {
                 Cancel
               </button>
               <button
-                className="px-4 py-2 bg-[#1e3a8a] text-white rounded-lg text-sm hover:bg-[#1e40af]"
+                className="px-4 py-2 bg-brand text-white rounded-lg text-sm hover:bg-brand-600"
               >
                 Save Changes
               </button>
@@ -395,7 +395,7 @@ function Organization() {
               <button
                 onClick={handleInviteUser}
                 disabled={inviting || !inviteData.email}
-                className="px-4 py-2 bg-[#1e3a8a] text-white rounded-lg text-sm hover:bg-[#1e40af] disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-4 py-2 bg-brand text-white rounded-lg text-sm hover:bg-brand-600 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {inviting ? 'Sending...' : 'Send Invitation'}
               </button>

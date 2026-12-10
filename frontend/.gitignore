@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Development HTTPS certificates (scripts/make-dev-cert.sh); the CA key must never be shared
+certs/

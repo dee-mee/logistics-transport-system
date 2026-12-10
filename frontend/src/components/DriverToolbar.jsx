@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { MapPin, Siren, Radio, Gauge } from "lucide-react";
 import client from "../api/client";
-import { apiError, currentPosition } from "../utils/role";
+import { apiError, currentPosition, formatAccuracy, locationErrorMessage, ROUGH_ACCURACY_M } from "../utils/role";
+
+const ROUGH_HINT = "That's an estimate from your network, not GPS. For your real position use a phone with Location on (or the driver app); some browsers, like Brave on a computer, can only guess the nearest city.";
+
+function sentMessage(accuracy) {
+  if (accuracy == null) return "Location sent.";
+  if (accuracy > ROUGH_ACCURACY_M) return `Location sent, but only approximately (${formatAccuracy(accuracy)}). ${ROUGH_HINT}`;
+  return `Location sent (${formatAccuracy(accuracy)}).`;
+}
 import { startLocationSharing } from "../native/locationTracker";
 
 const SHARE_KEY = "wb_share_location";
@@ -29,13 +37,13 @@ export default function DriverToolbar({ onReported }) {
   async function report(extra = {}, quiet = false) {
     const pos = await currentPosition();
     if (!pos.lat) {
-      if (!quiet) setMessage("Couldn't read your location. Check that location access is allowed.");
+      if (!quiet) setMessage(locationErrorMessage(pos.error));
       return false;
     }
     try {
       await client.post("/tracking/location-pings/report_location/", { ...pos, ...extra, address: "Driver reported location" });
       setLastShared(new Date());
-      if (!quiet) setMessage("Location sent.");
+      if (!quiet) setMessage(sentMessage(pos.accuracy_m));
       onReported?.();
       return true;
     } catch (err) {
@@ -53,7 +61,11 @@ export default function DriverToolbar({ onReported }) {
     if (!sharing) return;
     let cancelled = false;
     startLocationSharing({
-      onSent: setLastShared, // dispatch sees it live; no need to reload this page each time
+      // dispatch sees it live; no need to reload this page each time
+      onSent: (at, accuracy) => {
+        setLastShared(at);
+        setMessage(accuracy > ROUGH_ACCURACY_M ? `Sharing, but your position is approximate (${formatAccuracy(accuracy)}). ${ROUGH_HINT}` : "");
+      },
       onError: (err) => setMessage(err?.message || "Location sharing hit a problem."),
     }).then((stop) => {
       if (cancelled) stop();
@@ -84,7 +96,9 @@ export default function DriverToolbar({ onReported }) {
     try {
       await client.post("/tracking/alerts/sos/", pos);
       setSos("sent");
-      setMessage("SOS sent. Dispatch has been alerted and will contact you.");
+      setMessage(pos.lat
+        ? "SOS sent with your location. Dispatch has been alerted and will contact you."
+        : "SOS sent, but your phone couldn't get a GPS fix. Dispatch has been alerted: tell them where you are when they call.");
     } catch (err) {
       setSos("idle");
       setMessage(apiError(err, "SOS failed to send. Call dispatch directly."));
@@ -103,7 +117,7 @@ export default function DriverToolbar({ onReported }) {
         </button>
 
         <button onClick={() => (showOdo ? manualReport() : setShowOdo(true))} disabled={busy}
-          className="flex items-center gap-2 bg-ink text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-ink-700 disabled:opacity-50">
+          className="flex items-center gap-2 bg-brand text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-brand-600 disabled:opacity-50">
           <MapPin size={16} /> {busy ? "Sending…" : showOdo ? "Send" : "Report location"}
         </button>
 

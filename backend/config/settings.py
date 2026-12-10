@@ -155,6 +155,30 @@ WEBSOCKET_ALLOWED_ORIGINS = list(dict.fromkeys(
     CORS_ALLOWED_ORIGINS + env.list('WEBSOCKET_EXTRA_ORIGINS', default=['capacitor://localhost', 'https://localhost'])
 ))
 
+# Testing on a phone over Wi-Fi (frontend: npm run dev:https). Development only: accept this
+# computer's network address, and trust the https / host details the Vite dev server passes
+# on, so links Django builds point back through it.
+if DEBUG:
+    import socket
+
+    def _lan_ip():
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                probe.connect(('10.255.255.255', 1))  # no packet is sent; picks the outgoing interface
+                return probe.getsockname()[0]
+        except OSError:
+            return None
+
+    _ip = _lan_ip()
+    if _ip and not _ip.startswith('127.'):
+        ALLOWED_HOSTS = list(dict.fromkeys(ALLOWED_HOSTS + [_ip]))
+        WEBSOCKET_ALLOWED_ORIGINS = list(dict.fromkeys(
+            WEBSOCKET_ALLOWED_ORIGINS + [f'https://{_ip}:5173', f'http://{_ip}:5173', f'http://{_ip}:5174']
+        ))
+    WEBSOCKET_ALLOWED_ORIGINS = list(dict.fromkeys(WEBSOCKET_ALLOWED_ORIGINS + ['https://localhost:5173']))
+    USE_X_FORWARDED_HOST = True
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
 # Push notifications. Browsers: generate a key pair with `python manage.py generate_vapid_keys`.
 # Phone app: download a Firebase service-account JSON and point FIREBASE_CREDENTIALS_FILE at it.
 WEB_PUSH_VAPID_PUBLIC_KEY = env('WEB_PUSH_VAPID_PUBLIC_KEY', default='')

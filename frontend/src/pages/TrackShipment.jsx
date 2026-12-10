@@ -8,10 +8,11 @@ import { formatDuration, formatEta } from "../utils/role";
 import L from "leaflet";
 import AnimatedMarker from "../components/AnimatedMarker";
 import { trackingSocket } from "../realtime/socket";
+import BrandLogo from "../components/BrandLogo";
 
 const truckIcon = L.divIcon({
   className: "",
-  html: '<div style="background:#1e3a8a;color:#fff;width:34px;height:34px;border-radius:9999px;display:flex;align-items:center;justify-content:center;font-size:18px;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35)">🚚</div>',
+  html: '<div style="background:#0B2A5B;color:#fff;width:34px;height:34px;border-radius:9999px;display:flex;align-items:center;justify-content:center;font-size:18px;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35)">🚚</div>',
   iconSize: [34, 34],
   iconAnchor: [17, 17],
 });
@@ -32,7 +33,7 @@ function Lookup({ initial = "" }) {
       className="flex gap-2">
       <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Tracking code, e.g. SHP-1A2B3C4D5E"
         className="flex-1 min-w-0 border border-line rounded-lg px-3 py-2.5 text-sm bg-white" />
-      <button className="flex items-center gap-2 bg-ink text-white rounded-lg px-4 text-sm font-medium hover:bg-ink-700">
+      <button className="flex items-center gap-2 bg-brand text-white rounded-lg px-4 text-sm font-medium hover:bg-brand-600">
         <Search size={16} /> Track
       </button>
     </form>
@@ -76,9 +77,9 @@ export default function TrackShipment() {
 
   return (
     <div className="min-h-screen bg-paper">
-      <header className="bg-[#1e3a8a] text-white">
+      <header className="bg-brand text-white">
         <div className="max-w-3xl mx-auto px-4 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-2 font-semibold"><Truck size={20} /> LogisticsPro tracking</div>
+          <BrandLogo subtitle="Shipment tracking" />
           <Link to="/login" className="text-sm text-white/80 hover:text-white">Staff sign in</Link>
         </div>
       </header>

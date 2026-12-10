@@ -45,6 +45,7 @@ def vehicle_payload(ping):
         'last_update': ping.recorded_at.isoformat(),
         'vehicle_type': vehicle.vehicle_type,
         'address': ping.address,
+        'accuracy_m': ping.accuracy_m,
         'status_update': ping.status_update,
     }
 
@@ -104,6 +105,8 @@ def publish_alert(alert):
         'lat': float(alert.lat) if alert.lat is not None else None,
         'lng': float(alert.lng) if alert.lng is not None else None,
         'address': alert.address,
+        'accuracy_m': alert.accuracy_m,
+        'location_at': alert.location_at.isoformat() if alert.location_at else None,
         'driver_name': (alert.driver.user.get_full_name() or alert.driver.user.username) if alert.driver_id else None,
         'vehicle_plate': alert.vehicle.plate_number if alert.vehicle_id else None,
         'created_at': alert.created_at.isoformat(),

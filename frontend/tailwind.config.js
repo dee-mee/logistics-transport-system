@@ -1,19 +1,34 @@
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ["./index.html", "./src/**/*.{js,jsx}"],
+  // Dark mode follows the "dark" class on <html>, set from Settings (see src/theme.js)
+  darkMode: "class",
   theme: {
     extend: {
       colors: {
+        // Ascent Transport brand: navy = trust and on-time delivery, teal = live tracking / tech,
+        // slate neutrals. Amber and red are kept for warnings and SOS only.
+        brand: {
+          DEFAULT: "#0B2A5B",
+          50: "#EEF3FA",
+          100: "#D9E3F2",
+          200: "#B3C7E5",
+          500: "#24508F",
+          600: "#163D78",
+          700: "#0B2A5B",
+          800: "#082048",
+          900: "#061733",
+        },
         // New design tokens based on specification
         navy: {
           DEFAULT: "#0f1a3c",
           dark: "#14213d",
         },
         accent: {
-          DEFAULT: "#2f5fe3",
-          light: "#e8f0ff",
+          DEFAULT: "#0E9384",
+          light: "#E0F4F1",
         },
-        background: "#8b95a8",
+        background: "#F1F4F9",
         // Status colors
         status: {
           green: "#10b981",
@@ -31,11 +46,11 @@ export default {
           800: "#1B2129",
           700: "#242C36",
         },
-        paper: "#F1F2ED",
-        line: "#DBDDD5",
+        paper: "#F1F4F9",
+        line: "#DCE3EC",
         teal: {
-          DEFAULT: "#2F6F5E",
-          light: "#E4EEEA",
+          DEFAULT: "#0E9384",
+          light: "#E0F4F1",
         },
         amber: {
           DEFAULT: "#C97A2B",

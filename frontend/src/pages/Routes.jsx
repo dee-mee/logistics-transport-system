@@ -82,7 +82,7 @@ function NewRouteModal({ onClose, onCreated }) {
           onChange={(e) => setForm({ ...form, description: e.target.value })}
           className="w-full border border-line rounded-lg px-3 py-2 text-sm" />
         {error && <p className="text-sm text-rust">{error}</p>}
-        <button disabled={busy} className="w-full bg-ink text-white rounded-lg py-2.5 text-sm font-medium hover:bg-ink-700 disabled:opacity-50">
+        <button disabled={busy} className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-medium hover:bg-brand-600 disabled:opacity-50">
           {busy ? "Creating…" : "Create route"}
         </button>
       </form>
@@ -232,7 +232,7 @@ function RouteDetail({ routeId, onChanged }) {
           )}
           {route.status === "in_progress" && (editable || roleOf(user) === "driver") && (
             <button onClick={() => act(() => client.post(`/routes/routes/${route.id}/complete/`), "Could not complete route")}
-              disabled={busy} className="flex items-center gap-1 bg-ink text-white px-3 py-1.5 rounded-lg text-sm disabled:opacity-50">
+              disabled={busy} className="flex items-center gap-1 bg-brand text-white px-3 py-1.5 rounded-lg text-sm disabled:opacity-50">
               <CheckCircle size={14} /> Complete
             </button>
           )}
@@ -246,8 +246,8 @@ function RouteDetail({ routeId, onChanged }) {
             <Polyline
               positions={roadShape || points}
               pathOptions={roadShape
-                ? { color: "#1e3a8a", weight: 4, opacity: 0.75 }
-                : { color: "#1e3a8a", weight: 3, opacity: 0.5, dashArray: "6 8" }}
+                ? { color: "#0B2A5B", weight: 4, opacity: 0.75 }
+                : { color: "#0B2A5B", weight: 3, opacity: 0.5, dashArray: "6 8" }}
             />
           )}
           {stops.map((s, i) => (
@@ -356,7 +356,7 @@ function RouteDetail({ routeId, onChanged }) {
                 </select>
                 <button disabled={!shipmentId || busy}
                   onClick={() => act(() => client.post(`/routes/routes/${route.id}/add_shipment/`, { shipment_id: shipmentId }), "Could not add shipment").then(() => setShipmentId(""))}
-                  className="bg-ink text-white px-3 rounded-lg text-sm disabled:opacity-50">Add</button>
+                  className="bg-brand text-white px-3 rounded-lg text-sm disabled:opacity-50">Add</button>
               </div>
             </div>
 
@@ -407,7 +407,7 @@ export default function RoutesPage() {
           </select>
           {canDispatch(user) && (
             <button onClick={() => setShowNew(true)}
-              className="flex items-center gap-2 bg-ink text-white rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-ink-700">
+              className="flex items-center gap-2 bg-brand text-white rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-brand-600">
               <Plus size={16} /> New route
             </button>
           )}

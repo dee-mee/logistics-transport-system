@@ -103,7 +103,7 @@ function NotificationDropdown() {
                     await enableBrowserPush().catch(() => false);
                     setOfferPush(false);
                   }}
-                  className="shrink-0 bg-[#1e3a8a] text-white text-xs font-medium px-3 py-1.5 rounded-lg"
+                  className="shrink-0 bg-brand text-white text-xs font-medium px-3 py-1.5 rounded-lg"
                 >
                   Turn on
                 </button>

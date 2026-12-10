@@ -152,3 +152,58 @@ class LegacyLocationReportTests(APITestCase):
             '/api/tracking/status-events/report_driver_location/', {'lat': -1.3, 'lng': 36.8}, format='json')
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
         self.assertTrue(VehicleLocationPing.objects.filter(driver=driver, lat=Decimal('-1.300000')).exists())
+
+
+class LocationAccuracyTests(APITestCase):
+    def setUp(self):
+        from factories import make_driver, make_org, make_vehicle
+        self.org = make_org()
+        self.driver = make_driver(self.org, vehicle=make_vehicle(self.org))
+
+    def test_accuracy_is_stored_and_shown_on_the_live_map(self):
+        from factories import client_for, make_user
+        api = client_for(self.driver.user)
+        r = api.post('/api/tracking/location-pings/report_location/', {'lat': -1.292117, 'lng': 36.821946, 'accuracy_m': 12.4}, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(VehicleLocationPing.objects.get().accuracy_m, 12)
+        live = client_for(make_user(self.org, 'dispatcher')).get('/api/tracking/location-pings/live_map/').data
+        self.assertEqual(live[0]['accuracy_m'], 12)
+
+    def test_sos_without_a_fix_uses_only_a_recent_position_and_says_so(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from factories import client_for
+        from tracking.models import GPSAlert
+        ping = VehicleLocationPing.objects.create(organization=self.org, vehicle=self.driver.assigned_vehicle,
+                                                  driver=self.driver, lat=-1.2841, lng=36.8155)
+        VehicleLocationPing.objects.filter(pk=ping.pk).update(recorded_at=timezone.now() - timedelta(days=120))
+        api = client_for(self.driver.user)
+        api.post('/api/tracking/alerts/sos/', {}, format='json')
+        old = GPSAlert.objects.get()
+        self.assertIsNone(old.lat)  # a 4-month-old position must not be passed off as the SOS location
+        self.assertIn('unavailable', old.address)
+
+        GPSAlert.objects.all().delete()
+        VehicleLocationPing.objects.filter(pk=ping.pk).update(recorded_at=timezone.now() - timedelta(minutes=10))
+        api.post('/api/tracking/alerts/sos/', {}, format='json')
+        recent = GPSAlert.objects.get()
+        self.assertEqual(float(recent.lat), -1.2841)
+        self.assertTrue(recent.address.startswith('Last known position'))
+        self.assertIsNotNone(recent.location_at)
+
+    def test_city_centre_lookups_are_marked_city_level(self):
+        from factories import client_for
+        api = client_for(self.driver.user)
+        # what Brave on a laptop sends: Nairobi's official centre point, "accurate to 1 m"
+        api.post('/api/tracking/location-pings/report_location/', {'lat': '-1.284100', 'lng': '36.815500', 'accuracy_m': 1}, format='json')
+        self.assertEqual(VehicleLocationPing.objects.latest('recorded_at').accuracy_m, 20000)
+        # a real GPS reading keeps its accuracy
+        api.post('/api/tracking/location-pings/report_location/', {'lat': '-0.091702', 'lng': '34.767956', 'accuracy_m': 6}, format='json')
+        self.assertEqual(VehicleLocationPing.objects.latest('recorded_at').accuracy_m, 6)
+
+    def test_sos_with_a_fix_uses_it(self):
+        from factories import client_for
+        from tracking.models import GPSAlert
+        client_for(self.driver.user).post('/api/tracking/alerts/sos/', {'lat': '-1.300213', 'lng': '36.800458', 'accuracy_m': 8}, format='json')
+        alert = GPSAlert.objects.get()
+        self.assertEqual((float(alert.lat), alert.accuracy_m), (-1.300213, 8))

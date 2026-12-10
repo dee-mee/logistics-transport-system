@@ -2,7 +2,7 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .views import (
     DashboardWidgetViewSet, SavedReportViewSet, MetricSnapshotViewSet,
-    DashboardAlertViewSet, DashboardMetricsViewSet
+    DashboardAlertViewSet, DashboardMetricsViewSet, RevenueView
 )
 
 router = DefaultRouter()
@@ -22,6 +22,7 @@ urlpatterns = [
     path('metrics/alerts/', DashboardMetricsViewSet.as_view({'get': 'alerts'}), name='alerts'),
     path('metrics/fuel-trend/', DashboardMetricsViewSet.as_view({'get': 'fuel_trend'}), name='fuel-trend'),
     # New dashboard endpoints
+    path('revenue/', RevenueView.as_view(), name='revenue'),
     path('stats/', DashboardMetricsViewSet.as_view({'get': 'stats'}), name='dashboard-stats'),
     path('active-orders/', DashboardMetricsViewSet.as_view({'get': 'active_orders'}), name='active-orders'),
     path('transactions/', DashboardMetricsViewSet.as_view({'get': 'transactions'}), name='transactions'),

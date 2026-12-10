@@ -87,7 +87,7 @@ function AddVehicleModal({ onClose, onCreated }) {
             </select>
           </div>
           <button type="submit" disabled={busy}
-            className="w-full bg-ink text-white rounded-lg py-2.5 text-sm font-medium hover:bg-ink-700 transition-colors disabled:opacity-50">
+            className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50">
             {busy ? "Adding…" : "Add vehicle"}
           </button>
         </form>
@@ -262,7 +262,7 @@ function AddDriverModal({ drivers, onClose, onCreated }) {
             </div>
           </div>
           <button type="submit" disabled={busy}
-            className="w-full bg-ink text-white rounded-lg py-2.5 text-sm font-medium hover:bg-ink-700 transition-colors disabled:opacity-50">
+            className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50">
             {busy ? "Adding…" : "Add driver"}
           </button>
         </form>
@@ -361,7 +361,7 @@ function EditVehicleModal({ vehicle, onClose, onUpdated }) {
             </select>
           </div>
           <button type="submit" disabled={busy}
-            className="w-full bg-ink text-white rounded-lg py-2.5 text-sm font-medium hover:bg-ink-700 transition-colors disabled:opacity-50">
+            className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50">
             {busy ? "Updating…" : "Update vehicle"}
           </button>
         </form>
@@ -538,7 +538,7 @@ function EditDriverModal({ driver, drivers, onClose, onUpdated }) {
             </div>
           </div>
           <button type="submit" disabled={busy}
-            className="w-full bg-ink text-white rounded-lg py-2.5 text-sm font-medium hover:bg-ink-700 transition-colors disabled:opacity-50">
+            className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50">
             {busy ? "Updating…" : "Update driver"}
           </button>
         </form>
@@ -639,7 +639,7 @@ function AddMaintenanceModal({ onClose, onCreated }) {
             </div>
           </div>
           <button type="submit" disabled={busy}
-            className="w-full bg-ink text-white rounded-lg py-2.5 text-sm font-medium hover:bg-ink-700 transition-colors disabled:opacity-50">
+            className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50">
             {busy ? "Adding…" : "Add maintenance"}
           </button>
         </form>
@@ -775,7 +775,7 @@ function EditMaintenanceModal({ maintenance, onClose, onUpdated }) {
               className="w-full border border-line rounded-lg px-3 py-2 text-sm" />
           </div>
           <button type="submit" disabled={busy}
-            className="w-full bg-ink text-white rounded-lg py-2.5 text-sm font-medium hover:bg-ink-700 transition-colors disabled:opacity-50">
+            className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50">
             {busy ? "Updating…" : "Update maintenance"}
           </button>
         </form>
@@ -911,27 +911,27 @@ export default function Fleet() {
       
       <div className="flex gap-2 mb-4">
         <button onClick={() => setTab("vehicles")}
-          className={`text-sm font-medium px-4 py-2 rounded-lg ${tab === "vehicles" ? "bg-[#1e3a8a] text-white" : "bg-gray-100 text-gray-700"}`}>
+          className={`text-sm font-medium px-4 py-2 rounded-lg ${tab === "vehicles" ? "bg-brand text-white" : "bg-gray-100 text-gray-700"}`}>
           Vehicles ({vehicles.length})
         </button>
         <button onClick={() => setTab("drivers")}
-          className={`text-sm font-medium px-4 py-2 rounded-lg ${tab === "drivers" ? "bg-[#1e3a8a] text-white" : "bg-gray-100 text-gray-700"}`}>
+          className={`text-sm font-medium px-4 py-2 rounded-lg ${tab === "drivers" ? "bg-brand text-white" : "bg-gray-100 text-gray-700"}`}>
           Drivers ({drivers.length})
         </button>
         <button onClick={() => setTab("maintenance")}
-          className={`text-sm font-medium px-4 py-2 rounded-lg ${tab === "maintenance" ? "bg-[#1e3a8a] text-white" : "bg-gray-100 text-gray-700"}`}>
+          className={`text-sm font-medium px-4 py-2 rounded-lg ${tab === "maintenance" ? "bg-brand text-white" : "bg-gray-100 text-gray-700"}`}>
           Maintenance ({maintenance.length})
         </button>
         <button onClick={() => setTab("documents")}
-          className={`text-sm font-medium px-4 py-2 rounded-lg ${tab === "documents" ? "bg-[#1e3a8a] text-white" : "bg-gray-100 text-gray-700"}`}>
+          className={`text-sm font-medium px-4 py-2 rounded-lg ${tab === "documents" ? "bg-brand text-white" : "bg-gray-100 text-gray-700"}`}>
           Documents
         </button>
         <button onClick={() => setTab("inspections")}
-          className={`text-sm font-medium px-4 py-2 rounded-lg ${tab === "inspections" ? "bg-[#1e3a8a] text-white" : "bg-gray-100 text-gray-700"}`}>
+          className={`text-sm font-medium px-4 py-2 rounded-lg ${tab === "inspections" ? "bg-brand text-white" : "bg-gray-100 text-gray-700"}`}>
           Inspections
         </button>
         <button onClick={() => setTab("analytics")}
-          className={`text-sm font-medium px-4 py-2 rounded-lg ${tab === "analytics" ? "bg-[#1e3a8a] text-white" : "bg-gray-100 text-gray-700"}`}>
+          className={`text-sm font-medium px-4 py-2 rounded-lg ${tab === "analytics" ? "bg-brand text-white" : "bg-gray-100 text-gray-700"}`}>
           <BarChart3 size={16} className={tab === "analytics" ? "" : "inline"} /> Analytics
         </button>
       </div>
@@ -967,7 +967,7 @@ export default function Fleet() {
                   </select>
                 </div>
                 <button onClick={() => setShowAddVehicle(true)}
-                  className="flex items-center gap-2 bg-[#1e3a8a] text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-[#1e40af] transition-colors">
+                  className="flex items-center gap-2 bg-brand text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-brand-600 transition-colors">
                   <Plus size={16} /> Add vehicle
                 </button>
               </div>
@@ -1053,7 +1053,7 @@ export default function Fleet() {
                   </select>
                 </div>
                 <button onClick={() => setShowAddDriver(true)}
-                  className="flex items-center gap-2 bg-[#1e3a8a] text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-[#1e40af] transition-colors">
+                  className="flex items-center gap-2 bg-brand text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-brand-600 transition-colors">
                   <Plus size={16} /> Add driver
                 </button>
               </div>
@@ -1138,7 +1138,7 @@ export default function Fleet() {
                   </select>
                 </div>
                 <button onClick={() => setShowAddMaintenance(true)}
-                  className="flex items-center gap-2 bg-[#1e3a8a] text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-[#1e40af] transition-colors">
+                  className="flex items-center gap-2 bg-brand text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-brand-600 transition-colors">
                   <Plus size={16} /> Add maintenance
                 </button>
               </div>
