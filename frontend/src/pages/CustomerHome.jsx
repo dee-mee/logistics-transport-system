@@ -274,9 +274,9 @@ export default function CustomerHome() {
     if (current.status !== "in_transit" && current.status !== "delivered") list.push({ id: "p", kind: "pickup", lat: current.pickup_lat, lng: current.pickup_lng });
     list.push({ id: "d", kind: "dropoff", lat: current.dropoff_lat, lng: current.dropoff_lng });
     if (truck) {
-      // face along the road it's about to drive
       const ahead = truckRoute?.find((p) => metres([Number(truck.lat), Number(truck.lng)], p) > 25);
-      const heading = ahead ? bearing([Number(truck.lat), Number(truck.lng)], ahead) : null;
+      // the way the phone in the truck says it faces; otherwise along the road it's about to drive
+      const heading = truck.heading != null ? Number(truck.heading) : ahead ? bearing([Number(truck.lat), Number(truck.lng)], ahead) : null;
       list.push({ id: "truck", kind: "truck", lat: truck.lat, lng: truck.lng, heading });
     }
     return list;

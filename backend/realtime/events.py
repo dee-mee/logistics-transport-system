@@ -76,7 +76,8 @@ def publish_location(ping):
         shipment = Shipment.objects.filter(id=ping.trip_id).first()
         if shipment and heading_to(shipment):
             publish(groups.tracking(shipment.tracking_code), 'shipment.location', {
-                'current_location': {'lat': float(ping.lat), 'lng': float(ping.lng), 'recorded_at': ping.recorded_at.isoformat()},
+                'current_location': {'lat': float(ping.lat), 'lng': float(ping.lng), 'recorded_at': ping.recorded_at.isoformat(),
+                                     'heading': float(ping.heading_deg) if ping.heading_deg is not None else None},
                 'eta': cached_eta(shipment),
             })
 

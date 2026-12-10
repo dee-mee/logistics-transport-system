@@ -15,6 +15,7 @@ import { useAuth } from "../context/AuthContext";
 import { apiError, currentPosition, formatAccuracy, formatDuration, locationErrorMessage } from "../utils/role";
 import { navigateTo } from "../native/locationTracker";
 import { useLocationSharing } from "../native/useLocationSharing";
+import { askCompassPermission, useCompass } from "../native/compass";
 import { fetchTruckRouteInfo } from "../utils/routing";
 import { bearing, formatDistance, locate, metres, nextTurn, turnKind } from "../utils/navigation";
 import { useLiveEvent } from "../realtime/socket";
@@ -38,25 +39,42 @@ const TURN_ICONS = {
 };
 const OFF_ROUTE_M = 60;
 
-/** The driver's own position for the map (separate from what is reported to dispatch), with heading. */
+// Below this speed GPS can't tell which way the truck points: use the compass instead
+const MOVING_MPS = 2; // ~7 km/h
+
+/**
+ * The driver's own position for the map (separate from what is reported to dispatch).
+ * heading: the way the truck faces. While moving, the direction of travel; when parked or
+ * crawling, the phone's compass (or the last direction it moved, without a compass).
+ * moving: whether it's actually driving.
+ */
 function useMyPosition() {
-  const [pos, setPos] = useState(null);
+  const [fix, setFix] = useState(null); // { lat, lng, course, moving }
+  const compass = useCompass();
   useEffect(() => {
     if (!navigator.geolocation || window.isSecureContext === false) return;
     const id = navigator.geolocation.watchPosition(
-      (p) => setPos((prev) => {
+      (p) => setFix((prev) => {
         const here = [p.coords.latitude, p.coords.longitude];
-        let heading = Number.isFinite(p.coords.heading) && p.coords.speed > 1 ? p.coords.heading : prev?.heading ?? null;
-        if (prev && metres([prev.lat, prev.lng], here) > 8) heading = bearing([prev.lat, prev.lng], here);
-        else if (prev && metres([prev.lat, prev.lng], here) < 2) return prev; // standing still: no jitter
-        return { lat: here[0], lng: here[1], heading };
+        const moved = prev ? metres([prev.lat, prev.lng], here) : 0;
+        const speed = Number.isFinite(p.coords.speed) ? p.coords.speed : prev?.at ? moved / Math.max((Date.now() - prev.at) / 1000, 1) : 0;
+        const moving = speed >= MOVING_MPS || moved > 15;
+        let course = prev?.course ?? null;
+        if (moving) {
+          if (Number.isFinite(p.coords.heading)) course = p.coords.heading;
+          else if (prev && moved > 8) course = bearing([prev.lat, prev.lng], here);
+        }
+        if (prev && moved < 2 && prev.moving === moving) return prev; // standing still: no jitter
+        return { lat: here[0], lng: here[1], course, moving, at: Date.now() };
       }),
       () => {},
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 30000 }
     );
     return () => navigator.geolocation.clearWatch(id);
   }, []);
-  return pos;
+  if (!fix) return null;
+  const heading = fix.moving ? fix.course ?? compass : compass ?? fix.course;
+  return { lat: fix.lat, lng: fix.lng, heading, moving: fix.moving };
 }
 
 function RoundButton({ icon: Icon, label, onClick, href, disabled }) {
@@ -149,7 +167,7 @@ export default function DriverHome() {
       setError(apiError(err, fallback));
     }
   }
-  const startTrip = () => act(() => client.post(`/dispatch/trips/${trip.id}/start/`), "Couldn't start the trip");
+  const startTrip = () => act(() => { askCompassPermission(); return client.post(`/dispatch/trips/${trip.id}/start/`); }, "Couldn't start the trip");
   const finishTrip = () => act(() => client.post(`/dispatch/trips/${trip.id}/finish/`), "Couldn't finish the trip");
   const confirmPickup = () =>
     act(async () => {
@@ -193,16 +211,20 @@ export default function DriverHome() {
     const total = (toStop.km || 0) * 1000 || leftM;
     const minutes = toStop.minutes != null && total ? Math.max(Math.round((toStop.minutes * leftM) / total), 0) : null;
     const turn = nextTurn(toStop.shape, toStop.steps, index, pos);
-    const heading = me.heading ?? (toStop.shape[index + 1] ? bearing(pos, toStop.shape[index + 1]) : 0);
-    // where the road goes over the next ~250 m: what the camera keeps in view
+    // Which way is "up": along the road ~40 m ahead while on the route (steady, like a satnav),
+    // otherwise the way the truck is moving
     let walked = 0;
-    let lookAt = ahead[ahead.length - 1];
+    let along = null;
     for (let i = 0; i < ahead.length - 1; i++) {
       walked += metres(ahead[i], ahead[i + 1]);
-      if (walked >= 250) { lookAt = ahead[i + 1]; break; }
+      if (walked >= 40) { along = ahead[i + 1]; break; }
     }
-    const lookHeading = metres(pos, lookAt) > 20 ? bearing(pos, lookAt) : heading;
-    return { ahead, leftM, minutes, turn, offRouteM, heading, lookHeading };
+    const roadHeading = along && offRouteM < 30 ? bearing(pos, along) : null;
+    // Driving: steady road direction. Parked: the way the truck actually faces (compass).
+    const heading = me.moving
+      ? roadHeading ?? me.heading ?? 0
+      : me.heading ?? roadHeading ?? (toStop.shape[index + 1] ? bearing(pos, toStop.shape[index + 1]) : 0);
+    return { ahead, leftM, minutes, turn, offRouteM, heading };
   }, [navigating, me, toStop]);
 
   // Left the route: plan again from here (at most every 15 s)
@@ -231,7 +253,7 @@ export default function DriverHome() {
         fitKey={`${next?.id || "none"}-${!!me}`}
         bottomPad={sheetHeight}
         topPad={nav ? 170 : 70}
-        follow={nav ? { lat: me.lat, lng: me.lng, heading: nav.heading, lookHeading: nav.lookHeading } : null}
+        follow={nav ? { lat: me.lat, lng: me.lng, heading: nav.heading } : null}
       />
 
       {/* Next turn, like a satnav */}
@@ -261,7 +283,7 @@ export default function DriverHome() {
           <Menu size={22} />
         </button>
         <button
-          onClick={() => setSharing((v) => !v)}
+          onClick={() => { askCompassPermission(); setSharing((v) => !v); }}
           className={`h-12 px-6 rounded-full shadow-lg font-semibold text-[15px] flex items-center gap-2 transition-colors ${sharing ? "bg-white text-gray-900" : "bg-gray-900 text-white"}`}
         >
           <span className={`w-2.5 h-2.5 rounded-full ${sharing ? "bg-teal animate-pulse" : "bg-gray-500"}`} />

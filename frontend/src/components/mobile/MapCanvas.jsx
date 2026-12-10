@@ -55,47 +55,29 @@ export function VehicleMarker({ position, heading = null, zIndexOffset = 500 }) 
 }
 
 /**
- * Navigation camera: street zoom with the road ahead of the truck in view, gliding as it
- * moves. Dragging the map pauses it
- * until "Re-centre" is pressed.
+ * Navigation camera: the truck sits at the centre of the (rotated) map, at street zoom,
+ * gliding as it moves. While following, Leaflet's own dragging is off (it can't drag a
+ * rotated map); touching the map hands control back to the driver, north-up.
  */
-function Follow({ follow, bottomPad, topPad = 0, followingRef, onFollowingChange, recenterRef }) {
+function Follow({ follow, following, layoutKey }) {
   const map = useMap();
   useEffect(() => {
-    const stop = (e) => {
-      if (!e.originalEvent && e.type !== "dragstart") return;
-      followingRef.current = false;
-      onFollowingChange?.(false);
-    };
-    map.on("dragstart", stop);
-    map.on("zoomstart", stop);
-    return () => { map.off("dragstart", stop); map.off("zoomstart", stop); };
-  }, [map, followingRef, onFollowingChange]);
+    if (following) map.dragging.disable();
+    else map.dragging.enable();
+    return () => map.dragging.enable();
+  }, [map, following]);
 
-  const place = (animate) => {
-    if (!follow) return;
-    const zoom = 17;
-    const size = map.getSize();
-    const top = topPad;
-    const visible = size.y - bottomPad - top;
-    // Look-ahead: the map stays north-up, so shift the truck away from where the road goes
-    // next and the road in front of it fills the visible part of the screen.
-    const h = ((follow.lookHeading ?? follow.heading ?? 0) * Math.PI) / 180;
-    const reach = Math.min(visible, size.x) * 0.3;
-    const truckScreen = L.point(size.x / 2 - Math.sin(h) * reach, top + visible / 2 + Math.cos(h) * reach);
-    const truckPx = map.project([follow.lat, follow.lng], zoom);
-    const center = map.unproject(truckPx.subtract(truckScreen.subtract(L.point(size.x / 2, size.y / 2))), zoom);
-    map.setView(center, zoom, { animate, duration: 0.9, easeLinearity: 0.25, noMoveStart: true });
-  };
-  recenterRef.current = () => {
-    followingRef.current = true;
-    onFollowingChange?.(true);
-    place(true);
-  };
+  // the container changes size when the view rotates: let Leaflet re-measure first
   useEffect(() => {
-    if (follow && followingRef.current) place(true);
+    map.invalidateSize({ pan: false });
+    if (follow && following) map.setView([follow.lat, follow.lng], 17, { animate: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [follow?.lat, follow?.lng, Math.round((follow?.lookHeading ?? follow?.heading ?? 0) / 20), bottomPad, topPad]);
+  }, [layoutKey]);
+
+  useEffect(() => {
+    if (follow && following) map.setView([follow.lat, follow.lng], 17, { animate: true, duration: 1, easeLinearity: 0.5, noMoveStart: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [follow?.lat, follow?.lng, following]);
   return null;
 }
 
@@ -122,6 +104,18 @@ function Fit({ points, bottomPad, fitKey, recenterRef }) {
   return null;
 }
 
+const TILT_DEG = 32; // gentle 3D lean, road ahead recedes into the distance
+
+/** Turn the map by the shortest way round (359° -> 1° is a 2° turn, not 358°). */
+function useUnwrappedAngle(target) {
+  const angle = useRef(target ?? 0);
+  if (target != null) {
+    const diff = ((target - angle.current) % 360 + 540) % 360 - 180;
+    if (Math.abs(diff) > 6) angle.current += diff; // ignore GPS wobble
+  }
+  return angle.current;
+}
+
 /**
  * Full-screen map behind the phone screens.
  * pins: [{ id, kind: 'truck'|'pickup'|'dropoff'|'me', lat, lng }]
@@ -139,20 +133,61 @@ function useDark() {
 
 export default function MapCanvas({ pins = [], route = null, fitKey = "", bottomPad = 0, topPad = 0, center = [-1.2864, 36.8172], follow = null }) {
   const dark = useDark();
-  // follow = { lat, lng, heading, lookHeading }: navigation camera instead of fitting everything in view
-  const followingRef = useRef(true);
+  // follow = { lat, lng, heading }: heading-up navigation instead of fitting everything in view
   const [following, setFollowing] = useState(true);
   useEffect(() => {
-    if (follow) { followingRef.current = true; setFollowing(true); }
+    if (follow) setFollowing(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!follow]);
   const recenter = useRef(() => {});
+  const rotated = !!follow && following;
+
+  // Size of the screen area, to work out the rotating square that always covers it
+  const outer = useRef(null);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const ro = new ResizeObserver(([e]) => setBox({ w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) }));
+    ro.observe(outer.current);
+    return () => ro.disconnect();
+  }, []);
+  const bearing = useUnwrappedAngle(follow?.heading);
+
+  // Truck low in the visible area; the map turns (and leans back) around it
+  let frame = null;
+  if (rotated && box.w) {
+    const px = box.w / 2;
+    const py = topPad + (box.h - bottomPad - topPad) * 0.74;
+    const reach = Math.max(Math.hypot(px, py), Math.hypot(px, box.h - py));
+    const side = Math.ceil(reach * 2 * 1.45); // extra for the tilt
+    frame = {
+      left: px - side / 2, top: py - side / 2, width: side, height: side,
+      transform: `perspective(${Math.round(box.h * 1.6)}px) rotateX(${TILT_DEG}deg) rotate(${-bearing}deg)`,
+      transformOrigin: "50% 50%",
+      transition: "transform 1s cubic-bezier(0.25, 0.1, 0.25, 1)",
+    };
+  }
+  const layoutKey = frame ? `${frame.width}x${Math.round(frame.top)}` : "flat";
+
+  // Touching the map while navigating: straighten up and let the driver look around
+  const touch = useRef(null);
+  const onPointerDown = (e) => { if (rotated) touch.current = { x: e.clientX, y: e.clientY }; };
+  const onPointerMove = (e) => {
+    if (!touch.current) return;
+    if (Math.hypot(e.clientX - touch.current.x, e.clientY - touch.current.y) > 10) {
+      touch.current = null;
+      setFollowing(false);
+    }
+  };
+  const onPointerUp = () => { touch.current = null; };
+  if (follow) recenter.current = () => setFollowing(true);
   const icons = useMemo(() => ({ pickup: ICONS.pickup(), dropoff: ICONS.dropoff(), me: ICONS.me() }), []);
   const valid = pins.filter((p) => p && p.lat != null && p.lng != null && !Number.isNaN(Number(p.lat)));
   const points = [...valid.map((p) => [Number(p.lat), Number(p.lng)]), ...(route || [])];
 
   return (
-    <div className="absolute inset-0 map-soft">
+    <div ref={outer} className="absolute inset-0 map-soft overflow-hidden"
+      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+      <div className={`absolute ${frame ? "" : "inset-0"}`} style={frame || undefined}>
       <MapContainer center={center} zoom={12} zoomControl={false} attributionControl={false} zoomSnap={0.25}
         wheelPxPerZoomLevel={90} className="h-full w-full">
         {/* Quiet grey basemap so the route and pins carry the screen */}
@@ -172,11 +207,12 @@ export default function MapCanvas({ pins = [], route = null, fitKey = "", bottom
           )
         )}
         {follow ? (
-          <Follow follow={follow} bottomPad={bottomPad} topPad={topPad} followingRef={followingRef} onFollowingChange={setFollowing} recenterRef={recenter} />
+          <Follow follow={follow} following={following} layoutKey={layoutKey} />
         ) : (
           <Fit points={points} bottomPad={bottomPad} fitKey={fitKey} recenterRef={recenter} />
         )}
       </MapContainer>
+      </div>
       <div className="absolute right-3 z-[500] transition-[bottom] duration-300" style={{ bottom: bottomPad + 12 }}>
         {follow && !following ? (
           <button onClick={() => recenter.current()} className="h-12 px-5 rounded-full bg-white shadow-lg flex items-center gap-2 text-gray-900 font-semibold text-sm active:scale-95">

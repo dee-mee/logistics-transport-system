@@ -282,3 +282,11 @@ class CustomerPhoneScreenTests(APITestCase):
         self.assertEqual(data['vehicle_plate'], self.driver.assigned_vehicle.plate_number)
         staff = client_for(make_user(self.org, 'dispatcher')).get(f'/api/orders/shipments/{self.shipment.id}/').data['driver_details']
         self.assertIn('license_number', staff)
+
+    def test_customer_sees_which_way_the_truck_faces(self):
+        from dispatch.models import Trip
+        Trip.objects.filter(pk=self.trip.pk).update(status=Trip.Status.IN_PROGRESS)
+        VehicleLocationPing.objects.create(organization=self.org, vehicle=self.driver.assigned_vehicle,
+                                           lat=Decimal('-1.251000'), lng=Decimal('36.851000'), heading_deg=Decimal('135.0'))
+        public = self.client.get(f'/api/tracking/track/{self.shipment.tracking_code}/').data
+        self.assertEqual(public['current_location']['heading'], 135.0)

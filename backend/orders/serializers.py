@@ -53,7 +53,8 @@ class PublicShipmentSerializer(serializers.ModelSerializer):
         )
         if ping is None:
             return None
-        return {"lat": ping.lat, "lng": ping.lng, "recorded_at": ping.recorded_at}
+        return {"lat": ping.lat, "lng": ping.lng, "recorded_at": ping.recorded_at,
+                "heading": float(ping.heading_deg) if ping.heading_deg is not None else None}
 
 
 class ShipmentSerializer(serializers.ModelSerializer):

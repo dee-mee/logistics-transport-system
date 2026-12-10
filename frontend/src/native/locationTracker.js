@@ -1,3 +1,4 @@
+import { latestCompassHeading } from "./compass";
 import { registerPlugin } from "@capacitor/core";
 import client from "../api/client";
 import { isNativeApp } from "./platform";
@@ -55,7 +56,7 @@ function createSender(onSent, onError) {
         lng: fix.lng.toFixed(6),
         accuracy_m: fix.accuracy != null ? Math.round(fix.accuracy) : undefined,
         speed_kmh: fix.speed != null && fix.speed >= 0 ? (fix.speed * 3.6).toFixed(1) : undefined,
-        heading_deg: fix.bearing != null && !Number.isNaN(fix.bearing) ? fix.bearing.toFixed(1) : undefined,
+        heading_deg: headingFor(fix),
         address: "Live location",
       });
       last = { lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, at: now };
@@ -66,6 +67,15 @@ function createSender(onSent, onError) {
       sending = false;
     }
   };
+}
+
+// Which way the truck faces: GPS course while driving, the phone's compass when parked
+// (GPS can't tell direction without movement).
+function headingFor(fix) {
+  const moving = fix.speed != null && fix.speed >= 2;
+  const course = fix.bearing != null && !Number.isNaN(fix.bearing) ? fix.bearing : null;
+  const heading = moving && course != null ? course : latestCompassHeading() ?? course;
+  return heading != null ? Number(heading).toFixed(1) : undefined;
 }
 
 /**
