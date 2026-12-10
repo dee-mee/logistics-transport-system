@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import AppShell from "./components/AppShell";
-import LiveMapLayout from "./components/LiveMapLayout";
 import Login from "./pages/Login";
 import { homePathFor } from "./utils/role";
 import Splash from "./components/Splash";
@@ -122,16 +121,6 @@ function AppRoutes() {
           }
         />
         <Route
-          path="/live-map"
-          element={
-            <PrivateRoute>
-              <LiveMapLayout />
-            </PrivateRoute>
-          }
-        >
-          <Route index element={<LiveMap />} />
-        </Route>
-        <Route
           path="/"
           element={
             <PrivateRoute>
@@ -147,6 +136,8 @@ function AppRoutes() {
           <Route path="fleet" element={<Fleet />} />
           <Route path="trips" element={<Trips />} />
           <Route path="routes" element={<RoutePlanner />} />
+          {/* Same shell as every other page, so opening the map never tears down the sidebar and header */}
+          <Route path="live-map" element={<LiveMap />} />
           <Route path="alerts" element={<Alerts />} />
           <Route path="fuel" element={<FuelManagement />} />
           <Route path="maintenance" element={<Maintenance />} />

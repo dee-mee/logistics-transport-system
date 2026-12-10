@@ -1,5 +1,6 @@
 .leaflet-container {
   font-family: inherit;
+  background: #f2efe9; /* map paper colour while tiles load, instead of Leaflet's grey */
   height: 100%;
   width: 100%;
   z-index: 1;

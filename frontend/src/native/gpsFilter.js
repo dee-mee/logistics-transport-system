@@ -8,7 +8,11 @@
 //     left the drift circle twice in a row (a single jump is ignored);
 //   - while moving, eases toward each reading instead of jumping, trusting accurate
 //     readings more than rough ones;
-//   - only changes direction from real travel, never from drift.
+//   - only changes direction from real travel, never from drift;
+//   - while it's still finding you (the first rough Wi-Fi/mast guesses), jumps straight to
+//     each better reading instead of easing from the first one;
+//   - if it settled on a wrong spot, moves there as soon as several readings agree
+//     you're somewhere else.
 //
 // Same file in RideLine (src/lib/gpsFilter.js) and the logistics app
 // (frontend/src/native/gpsFilter.js): keep them in step.
@@ -32,6 +36,8 @@ const STOP_MPS = 0.8;     // once moving, drop below this to count as stopped ag
 const MIN_DRIFT_M = 12;   // the smallest "you're still here" circle
 const MAX_DRIFT_M = 45;   // the largest, for very rough readings
 const BAD_ACCURACY_M = 80;
+const SETTLED_M = 25;     // a reading this accurate ends the "finding you" phase
+const SETTLE_MS = 20000;  // ...or this long after the first reading, whatever came
 
 /**
  * Make a filter for one stream of readings.
@@ -48,6 +54,9 @@ export function createGpsFilter() {
   let lastAway = 0;    // how far the previous reading was from the anchor
   let trail = [];      // recent positions while moving, for a steady direction
   let recent = [];     // last few raw readings, averaged to tell travel from drift
+  let firstAt = 0;     // when the first reading came
+  let settled = false; // past the "finding you" phase
+  let disagree = [];   // readings in a row, while stopped, that put you somewhere else
 
   return function filter(r) {
     const acc = Math.min(Math.max(Number(r.accuracy) || 20, 3), 200);
@@ -55,14 +64,20 @@ export function createGpsFilter() {
     const here = [r.lat, r.lng];
     const speed = Number.isFinite(r.speed) && r.speed >= 0 ? r.speed : null;
 
-    // A very rough reading after good ones (e.g. a moment indoors) says nothing useful.
-    if (out && acc > BAD_ACCURACY_M && acc > out.accuracy * 2.5) return out;
-
-    if (!out) {
+    // Finding you: the first readings are rough guesses. Take each better one outright,
+    // so the first guess can't hold the position back.
+    if (!out || (!settled && acc <= out.accuracy)) {
+      if (!out) firstAt = time;
       anchor = { lat: r.lat, lng: r.lng, weight: 1 / (acc * acc) };
       out = { lat: r.lat, lng: r.lng, accuracy: acc, moving: false, course: null, time };
+      recent = []; outside = 0; lastAway = 0; disagree = [];
+      settled = acc <= SETTLED_M;
       return out;
     }
+    if (!settled && (acc <= SETTLED_M || time - firstAt > SETTLE_MS)) settled = true;
+
+    // A very rough reading after good ones (e.g. a moment indoors) says nothing useful.
+    if (acc > BAD_ACCURACY_M && acc > out.accuracy * 2.5) return out;
 
     recent = [...recent, here].slice(-4);
     const fromAnchor = metres([anchor.lat, anchor.lng], here);
@@ -83,6 +98,20 @@ export function createGpsFilter() {
       || (moving && !saysStopped && fromAnchor > drift * 0.5);
 
     if (!moving) {
+      // Settled on the wrong spot? Several readings in a row that agree with each other,
+      // and are well away from where we think you are, win: move there at once.
+      const wrongBy = Math.max(drift, (acc + out.accuracy) * 1.5);
+      disagree = fromAnchor > wrongBy ? [...disagree, { lat: r.lat, lng: r.lng, acc }].slice(-3) : [];
+      if (disagree.length === 3) {
+        const c = [disagree.reduce((a, d) => a + d.lat, 0) / 3, disagree.reduce((a, d) => a + d.lng, 0) / 3];
+        if (disagree.every((d) => metres([d.lat, d.lng], c) <= Math.max(d.acc * 1.5, MIN_DRIFT_M))) {
+          const best = Math.min(...disagree.map((d) => d.acc));
+          anchor = { lat: c[0], lng: c[1], weight: 1 / (best * best) };
+          out = { lat: c[0], lng: c[1], accuracy: best, moving: false, course, time };
+          disagree = []; recent = []; outside = 0; lastAway = 0;
+          return out;
+        }
+      }
       // Stopped: stay put, nudging toward better readings only (weighted by accuracy).
       const w = 1 / (acc * acc);
       const k = w / (anchor.weight + w);
@@ -117,6 +146,7 @@ export function createGpsFilter() {
     outside = 0;
     lastAway = 0;
     recent = [];
+    disagree = [];
     out = { lat: next[0], lng: next[1], accuracy: acc, moving: true, course, time };
     return out;
   };

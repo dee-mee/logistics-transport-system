@@ -48,14 +48,18 @@ const customIcon = (color = '#3B82F6', emoji = '🚗') => {
   });
 };
 
+// Last fleet snapshot and view, kept across visits so coming back to the map shows it at once
+// (fresh data still loads behind it) instead of a blank loading screen.
+const lastSeen = { vehicles: null, center: [20, 0], zoom: 2 };
+
 const LiveMap = () => {
-  const [vehicles, setVehicles] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [vehicles, setVehicles] = useState(() => lastSeen.vehicles || []);
+  const [loading, setLoading] = useState(() => !lastSeen.vehicles);
   const [error, setError] = useState(null);
   const [selectedVehicleId, setSelectedVehicleId] = useState(null);
   const liveStatus = useLiveStatus();
-  const [mapCenter, setMapCenter] = useState([20, 0]); // Default center
-  const [mapZoom, setMapZoom] = useState(2);
+  const [mapCenter, setMapCenter] = useState(lastSeen.center);
+  const [mapZoom, setMapZoom] = useState(lastSeen.zoom);
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
   const [filters, setFilters] = useState({
     status: '',
@@ -66,8 +70,10 @@ const LiveMap = () => {
   // Positions arrive live over the socket; this slower refresh only catches anything
   // missed while the connection was down.
   useEffect(() => {
-    fetchLiveMapData({ first: true });
+    fetchLiveMapData({ first: !lastSeen.vehicles });
   }, []);
+  useEffect(() => { lastSeen.vehicles = vehicles; }, [vehicles]);
+  useEffect(() => { lastSeen.center = mapCenter; lastSeen.zoom = mapZoom; }, [mapCenter, mapZoom]);
   const isLive = liveStatus === 'live';
   useEffect(() => {
     if (isLive) fetchLiveMapData(); // catch up on anything missed while disconnected
@@ -147,19 +153,20 @@ const LiveMap = () => {
   });
 
   if (loading) {
+    // fills the map area only: the header and menus stay put
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="h-full min-h-[400px] bg-white flex items-center justify-center">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-teal-600 mx-auto mb-4"></div>
-          <div className="text-gray-600">Loading map...</div>
+          <div className="w-8 h-8 rounded-full border-2 border-gray-200 border-t-brand animate-spin mx-auto mb-3" />
+          <div className="text-sm text-gray-500">Loading map…</div>
         </div>
       </div>
     );
   }
 
-  if (error) {
+  if (error && vehicles.length === 0) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="h-full min-h-[400px] bg-white flex items-center justify-center">
         <div className="text-center">
           <div className="text-red-600 text-xl mb-2">Error loading map</div>
           <div className="text-gray-600">{error}</div>
@@ -177,8 +184,8 @@ const LiveMap = () => {
   return (
     <div className="h-full flex flex-col relative">
       {/* Filter Controls Bar */}
-      <div className="bg-white shadow-sm border-b border-gray-200 px-6 py-3 flex items-center justify-between z-10 relative">
-        <div className="flex items-center gap-4">
+      <div className="bg-white shadow-sm border-b border-gray-200 px-3 sm:px-6 py-3 flex flex-wrap gap-2 items-center justify-between z-10 relative">
+        <div className="flex items-center gap-4 max-sm:hidden">
           <div className="text-2xl">🗺️</div>
           <div>
             <h1 className="text-lg font-bold text-gray-900">Live Fleet Map</h1>
@@ -349,7 +356,7 @@ const LiveMap = () => {
         
         {/* Floating Vehicle List Panel */}
         {filteredVehicles.length > 0 && (
-          <div className="absolute top-4 right-4 w-80 bg-white rounded-lg shadow-xl border border-gray-200 max-h-[calc(100vh-200px)] overflow-hidden z-[1000]">
+          <div className="max-sm:hidden absolute top-4 right-4 w-80 bg-white rounded-lg shadow-xl border border-gray-200 max-h-[calc(100vh-200px)] overflow-hidden z-[1000]">
             <div className="px-4 py-3 border-b border-gray-200 flex items-center justify-between bg-gradient-to-r from-brand/10 to-blue-100">
               <h3 className="font-semibold text-gray-800">Fleet Vehicles</h3>
               <span className="text-xs bg-brand text-white px-2 py-1 rounded-full">
